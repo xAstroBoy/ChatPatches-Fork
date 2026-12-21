@@ -1,0 +1,30 @@
+modLoader="javafml"
+loaderVersion="*"
+license="LGPL-3.0-only"
+
+[[mods]]
+modId="chatpatches"
+version="${version}"
+displayName="Chat Patches (NeoForge Fork)"
+authors="OBro1961, xAstroBoy (NeoForge/Forge Port)"
+description='''A versatile client-side chat mod that makes chat more useful and customizable (NeoForge port of OBro1961's Chat Patches).'''
+
+[[mixins]]
+config="chatpatches.mixins.json"
+
+[[accessTransformers]]
+file="META-INF/accesstransformer.cfg"
+
+[[dependencies.chatpatches]]
+modId="neoforge"
+type="required"
+versionRange="${nfRange}"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.chatpatches]]
+modId="minecraft"
+type="required"
+versionRange="${mcRange}"
+ordering="NONE"
+side="CLIENT"

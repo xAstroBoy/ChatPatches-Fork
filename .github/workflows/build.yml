@@ -1,0 +1,67 @@
+name: Build & Release (NeoForge & Forge)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Build NeoForge 26.3
+        run: gradle -p neoforge jar -Pmc_version=26.3 -Pneoforge_version=26.3.0.119 --no-daemon --console=plain
+
+      - name: Build Forge 26.3
+        run: gradle -p forge jar -Pmc_version=26.3 -Pforge_version=26.3-66.1.13 --no-daemon --console=plain
+
+      - name: Collect Jars
+        run: |
+          mkdir -p dist
+          cp neoforge/build/libs/*.jar dist/
+          cp forge/build/libs/*.jar dist/
+          rm -f dist/*-sources.jar
+          ls -lh dist/
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatpatches-neoforge-forge-jars
+          path: dist/*.jar
+
+      - name: Publish Rolling Latest Release (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest Build
+          make_latest: true
+          files: dist/*.jar
+          body: "Automated NeoForge & Forge build of Chat Patches (LGPLv3 fork of OBro1961/ChatPatches) from `main` (`${{ github.sha }}`) for Minecraft 26.3."
+
+      - name: Publish Tagged Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.jar
+          generate_release_notes: true
