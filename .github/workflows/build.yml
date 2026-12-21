@@ -32,8 +32,14 @@ jobs:
       - name: Build NeoForge 26.3
         run: gradle -p neoforge jar -Pmc_version=26.3 -Pneoforge_version=26.3.0.119 --no-daemon --console=plain
 
+      - name: Build NeoForge 26.4
+        run: gradle -p neoforge jar -Pmc_version=26.4 -Pneoforge_version=26.4.0.34-beta --no-daemon --console=plain
+
       - name: Build Forge 26.3
         run: gradle -p forge jar -Pmc_version=26.3 -Pforge_version=26.3-66.1.13 --no-daemon --console=plain
+
+      - name: Build Forge 26.4
+        run: gradle -p forge jar -Pmc_version=26.4 -Pforge_version=26.4-67.0.8 --no-daemon --console=plain
 
       - name: Collect Jars
         run: |

@@ -34,14 +34,21 @@ minecraft {
 }
 
 def sharedJavaDir = layout.buildDirectory.dir("generated/sharedJava_${mcVersion}")
+def compatJavaDir = file("../src/mc${mcVersion.replace('.', '_')}/java")
 
 def syncSharedSources = tasks.register('syncSharedSources', Sync) {
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
     from('../src/main/java') {
         include '**/*.java'
         exclude 'obro1961/chatpatches/ChatPatches.java'
         exclude 'obro1961/chatpatches/compat/LoaderPlatform.java'
         exclude 'obro1961/chatpatches/config/YaclConfig.java'
         exclude 'obro1961/chatpatches/integration/ModMenuIntegration.java'
+    }
+    if (compatJavaDir.isDirectory()) {
+        from(compatJavaDir) {
+            include '**/*.java'
+        }
     }
     into sharedJavaDir
 }
