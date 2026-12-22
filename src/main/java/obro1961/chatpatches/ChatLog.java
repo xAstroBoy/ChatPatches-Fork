@@ -1,6 +1,8 @@
 package obro1961.chatpatches;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.datafixers.util.Pair;
@@ -315,14 +317,13 @@ public class ChatLog {
             } else {
 				var ops = VersionUtil.backedJsonOps(); // on a separate line for clearer debugging
                 var json = GsonHelper.parse(rawJson);
-                var deserializedPair =
-                    CODEC.parse(ops, json)
-                        .resultOrPartial(e -> {
-                            logReportMsg(new JsonParseException(e));
-                            pushErrorToast("Chat log parse error", e);
-                            backup();
-                        })
-                        .orElseGet(() -> Pair.of(newSyncedObjectList(null), newSyncedObjectList(null)));
+                var parsed = CODEC.parse(ops, json);
+                Pair<ObjectList<Component>, ObjectList<String>> deserializedPair;
+                if (parsed.result().isPresent()) {
+                    deserializedPair = parsed.result().get();
+                } else {
+                    deserializedPair = parseLenient(ops, json);
+                }
 
 				//~ !j21_get_first
                 messages = deserializedPair.getFirst();
@@ -348,6 +349,112 @@ public class ChatLog {
 	@SuppressWarnings("deprecation") // if an alternative is found, i'll gladly use it
 	private static String escapeAndSurround(String str) {
 		return Strings.surround(StringEscapeUtils.escapeJava(str), '"', '"');
+	}
+
+	private static Pair<ObjectList<Component>, ObjectList<String>> parseLenient(
+		com.mojang.serialization.DynamicOps<JsonElement> ops,
+		JsonElement root
+	) {
+		ObjectList<Component> parsedMsgs = newSyncedObjectList(null);
+		ObjectList<String> parsedHist = newSyncedObjectList(null);
+		int healed = 0;
+		if (root instanceof JsonObject obj) {
+			if (obj.get("messages") instanceof JsonArray arr) {
+				for (JsonElement elem : arr) {
+					var res = TextUtil.UNSAFE_CODEC.parse(ops, elem).result();
+					if (res.isPresent()) {
+						parsedMsgs.add(res.get());
+					} else {
+						JsonElement stripped = stripBrokenHoverEvents(elem.deepCopy());
+						var retry = TextUtil.UNSAFE_CODEC.parse(ops, stripped).result();
+						if (retry.isPresent()) {
+							parsedMsgs.add(retry.get());
+						} else {
+							String fallback = extractPlainText(elem);
+							if (!fallback.isEmpty()) {
+								parsedMsgs.add(Component.literal(fallback));
+							}
+						}
+						healed++;
+					}
+				}
+			}
+			if (obj.get("history") instanceof JsonArray arr) {
+				for (JsonElement elem : arr) {
+					if (elem.isJsonPrimitive() && elem.getAsJsonPrimitive().isString()) {
+						parsedHist.add(elem.getAsString());
+					}
+				}
+			}
+		}
+		if (healed > 0) {
+			LOGGER.info("Healed {} chat log message(s) with invalid item/hover components.", healed);
+		}
+		return Pair.of(parsedMsgs, parsedHist);
+	}
+
+	private static JsonElement encodeLenient(
+		com.mojang.serialization.DynamicOps<JsonElement> ops,
+		ObjectList<Component> msgs,
+		ObjectList<String> hist
+	) {
+		JsonObject root = new JsonObject();
+		JsonArray msgArr = new JsonArray();
+		int healed = 0;
+		for (Component msg : msgs) {
+			var res = TextUtil.UNSAFE_CODEC.encodeStart(ops, msg).result();
+			if (res.isPresent()) {
+				msgArr.add(res.get());
+			} else {
+				var plain = TextUtil.UNSAFE_CODEC.encodeStart(ops, Component.literal(msg.getString())).result();
+				if (plain.isPresent()) {
+					msgArr.add(plain.get());
+				}
+				healed++;
+			}
+		}
+		JsonArray histArr = new JsonArray();
+		for (String h : hist) {
+			histArr.add(h);
+		}
+		root.add("messages", msgArr);
+		root.add("history", histArr);
+		if (healed > 0) {
+			LOGGER.info("Sanitized {} chat log message(s) with unencodable components while saving.", healed);
+		}
+		return root;
+	}
+
+	private static JsonElement stripBrokenHoverEvents(JsonElement elem) {
+		if (elem instanceof JsonObject obj) {
+			obj.remove("hover_event");
+			obj.remove("hoverEvent");
+			for (var entry : obj.entrySet()) {
+				stripBrokenHoverEvents(entry.getValue());
+			}
+		} else if (elem instanceof JsonArray arr) {
+			for (JsonElement child : arr) {
+				stripBrokenHoverEvents(child);
+			}
+		}
+		return elem;
+	}
+
+	private static String extractPlainText(JsonElement elem) {
+		if (elem == null || elem.isJsonNull()) return "";
+		if (elem.isJsonPrimitive()) return elem.getAsString();
+		StringBuilder sb = new StringBuilder();
+		if (elem instanceof JsonObject obj) {
+			if (obj.has("text") && obj.get("text").isJsonPrimitive()) {
+				sb.append(obj.get("text").getAsString());
+			}
+			if (obj.get("extra") instanceof JsonArray arr) {
+				for (JsonElement child : arr) sb.append(extractPlainText(child));
+			}
+		} else if (elem instanceof JsonArray arr) {
+			for (JsonElement child : arr) sb.append(extractPlainText(child));
+		}
+		return sb.toString();
 	}
 
     /**
@@ -378,31 +485,11 @@ public class ChatLog {
 				var ops = VersionUtil.backedJsonOps(); // on a separate line for clearer debugging
 				DataResult<JsonElement> result = CODEC.encodeStart(ops, Pair.of(messages, history));
 				JsonElement json = result.result().orElse(null);
+				if (json == null) {
+					json = encodeLenient(ops, messages, history);
+				}
 				String data = GsonHelper.toStableString(json);
 				Path path = PATH;
-
-				if(json == null) {
-					// noinspection Convert2MethodRef: makes stonecutter life easier
-					var err = result.error().map(e -> e.message()).orElse(ChatFormatting.RED + "Unknown cause");
-					path = PATH.resolveSibling("chatlog_dump_" + Util.getFilenameFormattedDateTime() + ".json");
-
-					LOGGER.warn("Failed to serialize chat log");
-					logReportMsg(new JsonParseException(err));
-					pushErrorToast("Chat log codec error", err);
-
-					data = EMPTY_JSON
-						.replace/*All*/("[],", messages.stream()
-							// codec is unusable here
-							.map(Component::getString) // some message with "quotes"
-							.map(ChatLog::escapeAndSurround) // "some message with \"quotes\""
-							.map(str -> "{\"extra\":[\"\"," + str + ",\"\"],\"text\":\"\"}") // equivalent to ChatUtil.buildMessage(null, null, str, null)
-							.toList() + ","
-						)
-						.replace/*All*/("[]}", history.stream()
-							.map(ChatLog::escapeAndSurround)
-							.toList() + "}"
-						);
-				}
 
 				// always in UTF-8
 				Files.writeString(path, data, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
