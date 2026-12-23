@@ -384,7 +384,9 @@ public class ChatUtil {
 		/*?} else {*/
 		/*if(style.getHoverEvent() != null && (Object)style.getHoverEvent().getValue(HoverEvent.Action.SHOW_ENTITY) instanceof HoverEvent.EntityTooltipInfo info) {*/
 		/*?}*/
-			String name = /*? if <=1.20.2 {*//*Optional.ofNullable*//*?}*/(info.name).orElse(EMPTY).getString();
+			String name = /*? if <=1.20.2 {*//*Optional.ofNullable*//*?}*/(info.name).orElse(EMPTY).getString()
+				.replaceAll("\\[\\s*[A-Za-z0-9_]{1,16}\\s+head\\s*\\]", "")
+				.trim();
 			UUID id = info./*? if >=1.21.5 {*/uuid/*?} else {*//*id*//*?}*/;
 			GameProfile result = new GameProfile(id, name);
 
