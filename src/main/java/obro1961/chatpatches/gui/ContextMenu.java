@@ -687,9 +687,16 @@ public class ContextMenu implements GuiEventListener {
 	}
 
 	public boolean isMouseOver(double mX, double mY) {
-		return !noOp &&
-			   mX >= grid.layout.getX() && mX <= grid.layout.getX() + grid.layout.getWidth()
-			&& mY >= grid.layout.getY() && mY <= grid.layout.getY() + grid.layout.getHeight();
+		if(noOp) {
+			return false;
+		}
+		for(AbstractButton b : grid.buttons()) {
+			if(b.visible && mX >= b.getX() && mX <= b.getX() + b.getWidth()
+				&& mY >= b.getY() && mY <= b.getY() + b.getHeight()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -998,17 +1005,47 @@ public class ContextMenu implements GuiEventListener {
 			);
 
 
-			// if the grid menu goes off the screen, shift it up
-			int h = mc().getWindow().getGuiScaledHeight();
-			if(layout.getHeight() + layout.getY() > h) {
-				// moves the menu up by the amount it goes off the screen, plus a padding buffer
-				layout.setY(h - layout.getHeight() - BUTTON_PADDING);
-			}
-			// if the grid menu goes off the screen, shift it left
+			// Anchor the main column right at the click cursor, clamped using ONLY the main column's bounds
+			// (not hidden hover submenus, which can be much taller/wider and previously flung the menu far away).
 			int w = mc().getWindow().getGuiScaledWidth();
-			if(layout.getWidth() + layout.getX() > w) {
-				// moves the menu left by the amount it goes off the screen, plus a padding buffer
-				layout.setX(w - layout.getWidth() - BUTTON_PADDING);
+			int h = mc().getWindow().getGuiScaledHeight();
+			int mainHeight = entries.stream()
+				.filter(Entry::isMain)
+				.mapToInt(e -> e.button.getHeight())
+				.sum();
+
+			int mainX = Math.clamp(clickPos.xInt(), BUTTON_PADDING, Math.max(BUTTON_PADDING, w - mainWidth - BUTTON_PADDING));
+			int mainY = Math.clamp(clickPos.yInt(), BUTTON_PADDING, Math.max(BUTTON_PADDING, h - mainHeight - BUTTON_PADDING));
+
+			int curY = mainY;
+			for(ObjectList<Entry> group : groups) {
+				if(group.isEmpty()) continue;
+				AbstractButton mainBtn = group.getFirst().button;
+				mainBtn.setPosition(mainX, curY);
+				curY += mainBtn.getHeight();
+			}
+
+			// Position each group's hover submenu independently next to its main button,
+			// flipping left if it hits the right edge and sliding up only that submenu if it hits the bottom.
+			for(int i = 0; i < groups.size(); i++) {
+				ObjectList<Entry> group = groups.get(i);
+				if(group.size() <= 1) continue;
+				AbstractButton mainBtn = group.getFirst().button;
+				int hoverW = groupWidths.getInt(i);
+				int hoverH = 0;
+				for(int j = 1; j < group.size(); j++) {
+					hoverH += group.get(j).button.getHeight();
+				}
+				int hx = mainBtn.getX() + mainBtn.getWidth();
+				if(hx + hoverW + BUTTON_PADDING > w) {
+					hx = Math.max(BUTTON_PADDING, mainBtn.getX() - hoverW);
+				}
+				int hy = Math.clamp(mainBtn.getY(), BUTTON_PADDING, Math.max(BUTTON_PADDING, h - hoverH - BUTTON_PADDING));
+				for(int j = 1; j < group.size(); j++) {
+					AbstractButton hb = group.get(j).button;
+					hb.setPosition(hx, hy);
+					hy += hb.getHeight();
+				}
 			}
 		}
 
