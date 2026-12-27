@@ -28,8 +28,11 @@ repositories {
     maven { url = 'https://maven.isxander.dev/releases' }
 }
 
+// YACL doesn't publish the same release number for every Minecraft version
+def yaclVersion = findProperty('yacl_version') ?: "${mcVersion == '26.4' ? '3.9.12' : '3.9.7'}+${mcVersion}"
+
 dependencies {
-    implementation "dev.isxander:yet-another-config-lib:${findProperty('yacl_version') ?: "3.9.7+${mcVersion}"}-neoforge"
+    implementation "dev.isxander:yet-another-config-lib:${yaclVersion}-neoforge"
 }
 
 def sharedJavaDir = layout.buildDirectory.dir("generated/sharedJava_${mcVersion}")
