@@ -1,8 +1,10 @@
 package obro1961.chatpatches.compat;
 
 import net.neoforged.fml.ModList;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLPaths;
 import obro1961.chatpatches.config.Config;
+import obro1961.chatpatches.config.YaclConfig;
 
 import java.nio.file.Path;
 
@@ -23,15 +25,19 @@ public final class LoaderPlatform {
         return FMLPaths.GAMEDIR.get();
     }
 
+    public static boolean isDevelopmentEnvironment() {
+        return !FMLEnvironment.isProduction();
+    }
+
     public static boolean isModLoaded(String modId) {
         return ModList.get() != null && ModList.get().isLoaded(modId);
     }
 
     public static Config createConfig() {
-        return Config.DEFAULTS;
+        return isModLoaded("yet_another_config_lib_v3") ? new YaclConfig() : Config.DEFAULTS;
     }
 
     public static Config resetConfig(Config current) {
-        return Config.DEFAULTS;
+        return (current instanceof YaclConfig) ? new YaclConfig() : Config.DEFAULTS;
     }
 }

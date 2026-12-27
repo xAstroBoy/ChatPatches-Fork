@@ -7,7 +7,7 @@ import dev.isxander.yacl3.gui.YACLScreen;
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
-import net.fabricmc.loader.api.FabricLoader;
+import obro1961.chatpatches.compat.LoaderPlatform;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.locale.Language;
@@ -209,7 +209,7 @@ public class YaclConfig extends Config {
             .save(Config::serialize);
 
         // region [Debug options]
-        if(FabricLoader.getInstance().isDevelopmentEnvironment()) {
+        if(LoaderPlatform.isDevelopmentEnvironment()) {
             builder.category(
                 tabCat(
                     "debug",
@@ -217,7 +217,7 @@ public class YaclConfig extends Config {
                         ButtonOption.createBuilder()
                             .name(Component.nullToEmpty("Convert id arrays to strings"))
                             .action((screen, option) -> Arrays.stream(
-								FabricLoader.getInstance().getGameDir()
+								LoaderPlatform.gameDir()
 								.resolve("logs")
 								.toFile()
 								.listFiles(f -> f.getName().endsWith(".json")) // get all log files

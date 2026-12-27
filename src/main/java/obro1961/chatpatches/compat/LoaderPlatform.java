@@ -24,6 +24,10 @@ public final class LoaderPlatform {
         return FabricLoader.getInstance().getGameDir();
     }
 
+    public static boolean isDevelopmentEnvironment() {
+        return FabricLoader.getInstance().isDevelopmentEnvironment();
+    }
+
     public static boolean isModLoaded(String modId) {
         return FabricLoader.getInstance().isModLoaded(modId);
     }

@@ -24,6 +24,14 @@ neoForge {
     }
 }
 
+repositories {
+    maven { url = 'https://maven.isxander.dev/releases' }
+}
+
+dependencies {
+    implementation "dev.isxander:yet-another-config-lib:${findProperty('yacl_version') ?: "3.9.7+${mcVersion}"}-neoforge"
+}
+
 def sharedJavaDir = layout.buildDirectory.dir("generated/sharedJava_${mcVersion}")
 def compatJavaDir = file("../src/mc${mcVersion.replace('.', '_')}/java")
 
@@ -33,7 +41,6 @@ def syncSharedSources = tasks.register('syncSharedSources', Sync) {
         include '**/*.java'
         exclude 'obro1961/chatpatches/ChatPatches.java'
         exclude 'obro1961/chatpatches/compat/LoaderPlatform.java'
-        exclude 'obro1961/chatpatches/config/YaclConfig.java'
         exclude 'obro1961/chatpatches/integration/ModMenuIntegration.java'
     }
     if (compatJavaDir.isDirectory()) {

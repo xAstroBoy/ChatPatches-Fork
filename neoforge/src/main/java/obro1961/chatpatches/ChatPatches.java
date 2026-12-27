@@ -8,10 +8,12 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
 import obro1961.chatpatches.config.Config;
 import obro1961.chatpatches.util.TextUtil;
@@ -34,7 +36,10 @@ public class ChatPatches {
         return Identifier.tryBuild(MOD_ID, path);
     }
 
-    public ChatPatches() {
+    public ChatPatches(ModContainer container) {
+        // enables the "Config" button in NeoForge's mod list
+        container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> config.getConfigScreen(parent));
+
         NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> ChatLog.serialize());
         NeoForge.EVENT_BUS.addListener((ScreenEvent.Init.Post e) -> ChatLog.saveIfPaused(e.getScreen()));
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post e) -> {
