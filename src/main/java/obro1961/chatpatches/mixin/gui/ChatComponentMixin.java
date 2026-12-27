@@ -27,8 +27,8 @@ import static obro1961.chatpatches.ChatPatches.config;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 //?}
 //? if <=1.20.4 {
-//import com.llamalad7.mixinextras.sugar.Local;
-//?}
+/*import com.llamalad7.mixinextras.sugar.Local;
+*///?}
 //? if >=26.1 {
 import net.minecraft.client.multiplayer.chat.GuiMessageSource;
 //?}
@@ -61,8 +61,8 @@ public abstract class ChatComponentMixin implements ChatComponentAccess {
 	//? if <1.21.11 {
     /*@Shadow protected abstract double screenToChatX(double x);
     @Shadow protected abstract double screenToChatY(double y);
-    @Shadow protected abstract int getMessageEndIndexAt(double chatLineX, double chatLineY);*/
-    //?}
+    @Shadow protected abstract int getMessageEndIndexAt(double chatLineX, double chatLineY);
+    *///?}
 
     @Shadow public abstract boolean isChatFocused();
 
@@ -108,8 +108,8 @@ public abstract class ChatComponentMixin implements ChatComponentAccess {
 		    //? if >=1.21.11 {
 			VersionUtil.getEoEIndex(mouseX, mouseY)
 		    //?} else {
-			/*getMessageEndIndexAt(screenToChatX(mouseX), screenToChatY(mouseY))*/
-		    //?}
+			/*getMessageEndIndexAt(screenToChatX(mouseX), screenToChatY(mouseY))
+		    *///?}
 		;
     }
 
@@ -149,8 +149,8 @@ public abstract class ChatComponentMixin implements ChatComponentAccess {
             /*? if >=1.20.5 {*/
             "addMessageToQueue", "addMessageToDisplayQueue" // actual messages
             /*?} else {*/
-            /*"addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;ILnet/minecraft/client/GuiMessageTag;Z)V"*/
-            /*?}*/
+            /*"addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;ILnet/minecraft/client/GuiMessageTag;Z)V"
+            *//*?}*/
         },
         at = @At(value = "CONSTANT", args = "intValue=100")
     )
@@ -191,7 +191,7 @@ public abstract class ChatComponentMixin implements ChatComponentAccess {
             /*~ if >=26.1 'Z' -> 'Lnet/minecraft/client/gui/components/ChatComponent$DisplayMode;' {*/"(Lnet/minecraft/client/gui/components/ChatComponent$ChatGraphicsAccess;IILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;)V"/*~}*/
         /*?}*/,
 		at = @At("STORE"), // targets ALL store insns for this variable
-		ordinal = /*? if >=1.21.11 {*/ 4 /*?} else {*//* 7 *//*?}*/,
+		ordinal = /*? if >=1.21.11 {*/ 4 /*?} else {*/ /*7 *//*?}*/,
         name = "m"
 	)
     private int moveChat(int m) {
@@ -213,8 +213,8 @@ public abstract class ChatComponentMixin implements ChatComponentAccess {
     /*@ModifyVariable(method = "screenToChatY", argsOnly = true, at = @At("HEAD"))
     private double moveChatLineY(double y) {
         return y + config.calcDynamicChatShift();
-    }*/
-    /*?}*/ // moved to VersionUtil#screenToChatY(double)
+    }
+    *//*?}*/ // moved to VersionUtil#screenToChatY(double)
 
 
     /**
@@ -252,7 +252,7 @@ public abstract class ChatComponentMixin implements ChatComponentAccess {
 
     @ModifyVariable(method = ADD_MESSAGE_TARGET_REFERENCE, at = @At("HEAD"), argsOnly = true)
     private Component modifyMessage(Component m /*? if <=1.20.4 {*//*, @Local(argsOnly = true) boolean refreshing*//*?}*/) {
-		return ChatLog.isLoading() /*? if <=1.20.4 {*//* || refreshing *//*?}*/ ? m : ChatUtil.modifyMessage(m);
+		return ChatLog.isLoading() /*? if <=1.20.4 {*/ /*|| refreshing *//*?}*/ ? m : ChatUtil.modifyMessage(m);
     }
 
     @Inject(
@@ -285,7 +285,7 @@ public abstract class ChatComponentMixin implements ChatComponentAccess {
      */
     @Inject(method = "logChatMessage", at = @At("HEAD"), cancellable = true)
     //? if <=1.20.4 {
-    /*private void ignoreRestoredMessages(Component message, net.minecraft.client.GuiMessageTag tag, CallbackInfo ci) {
+    /*private void ignoreRestoredMessages(Component message, net.minecraft.client.multiplayer.chat.GuiMessageTag tag, CallbackInfo ci) {
     *///?} else {
     private void ignoreRestoredMessages(GuiMessage message, CallbackInfo ci) {
     //?}

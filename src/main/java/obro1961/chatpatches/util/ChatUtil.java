@@ -388,8 +388,8 @@ public class ChatUtil {
 		/*? if >=1.21.5 {*/
 		if(style.getHoverEvent() instanceof HoverEvent.ShowEntity(HoverEvent.EntityTooltipInfo info)) {
 		/*?} else {*/
-		/*if(style.getHoverEvent() != null && (Object)style.getHoverEvent().getValue(HoverEvent.Action.SHOW_ENTITY) instanceof HoverEvent.EntityTooltipInfo info) {*/
-		/*?}*/
+		/*if(style.getHoverEvent() != null && (Object)style.getHoverEvent().getValue(HoverEvent.Action.SHOW_ENTITY) instanceof HoverEvent.EntityTooltipInfo info) {
+		*//*?}*/
 			String name = /*? if <=1.20.2 {*//*Optional.ofNullable*//*?}*/(info.name).orElse(EMPTY).getString()
 				.transform(ChatUtil::stripHeads)
 				.trim();

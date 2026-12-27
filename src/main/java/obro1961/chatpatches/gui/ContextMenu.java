@@ -65,8 +65,8 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 //?}
 //? if <1.20.2 {
-//import net.minecraft.resources.ResourceLocation;
-//?}
+/*import net.minecraft.resources.ResourceLocation;
+*///?}
 //? if >=1.21.9 {
 import net.minecraft.world.entity.player.PlayerSkin;
 //?} elif >=1.20.2 {
@@ -152,7 +152,6 @@ public class ContextMenu implements GuiEventListener {
 	public final RenderUtil.MousePos clickPos;
 	private final GuiMessage selectedLine;
 	private final GameProfile messageSender;
-	//~ render_extraction
 	/**
 	 * The index of the visible message in {@link ChatComponent#trimmedMessages}
 	 * that is also {@linkplain GuiMessage.Line#endOfEntry EoE}. Used
@@ -247,7 +246,6 @@ public class ContextMenu implements GuiEventListener {
 			return l;
 		});
 
-		//~ !render_extraction
 		this.messageSender = extractMessageSender(selectedLine.content());
 	}
 
@@ -296,15 +294,15 @@ public class ContextMenu implements GuiEventListener {
 				 * Render replacements shouldn't be kept when applied to the versioned
 				 * out comments; unfortunately, this is atrocious to do automatically.
 				 */
-				@Override //~ render_extraction
-				protected void /*? if >=1.21.11 {*/extractContents/*?} else {*//*extractWidget*//*?}*/(GuiGraphicsExtractor graphics, int mX, int mY, float delta) {
-					/*? if >=1.21.11 {*/
+				@Override
+				protected void /*? if >=1.21.11 {*/extractContents(/*?} else {*//*extractWidget(*//*?}*/ GuiGraphicsExtractor graphics, int mX, int mY, float delta) {
+					/*? if >=1.21.11 { *space padding below blocks ~condense_extract_args~* */
 					// both lines pulled from Button.Plain
-					extractDefaultSprite(graphics/*stonecutter: todo (this is a block)*/);
+					extractDefaultSprite( graphics );
 					extractDefaultLabel(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
 					/*?} else {*/
-					/*super.renderWidget(graphics, mX, mY, delta);*/
-					/*?}*/
+					/*super.extractWidget(graphics, mX, mY, delta);
+					*//*?}*/
 
 					if(icon instanceof Item item) {
 						graphics./*? if >=26.1 {*/fakeItem/*?} else {*//*renderFakeItem*//*?}*/(item.getDefaultInstance(), this.getX() + 1, this.getY() + 1);
@@ -474,8 +472,8 @@ public class ContextMenu implements GuiEventListener {
 						? Optional.of(value)
 					//?} else {
 					/*event != null
-						? Optional.of(event.getValue(HoverEvent.Action.SHOW_TEXT))*/
-					/*?}*/
+						? Optional.of(event.getValue(HoverEvent.Action.SHOW_TEXT))
+					*//*?}*/
 						: Optional.empty();
 				optional.ifPresent(hoverText -> registerCopyButton(TIMESTAMP_HOVER, hoverText));
 			}
@@ -583,19 +581,17 @@ public class ContextMenu implements GuiEventListener {
 	 * in chat.
 	 *
 	 * @see #extractSelectionOutline(GuiGraphicsExtractor)
-	 * @see #extractMenuButtons(GuiGraphicsExtractor, int, int, float)
+	 * @see #extractMenuButtons(GuiGraphicsExtractor)
 	 *
-	 * @see ChatScreenMixin#renderCustomWidgets(GuiGraphicsExtractor, int, int, float, CallbackInfo)
+	 * @see ChatScreenMixin#extractCustomWidgets(GuiGraphicsExtractor, CallbackInfo)
 	 */
-	public void extractRenderState(/*~ if <=26.1 'GuiGraphicsExtractor' -> 'GuiGraphics' >> '/'*/GuiGraphicsExtractor graphics /*$ graphics_params {*/, int mX, int mY, float delta/*$}*/) {
-		/*stonecutter: thank you kiku for your service but this fucking bug where shit just doesnt apply for no fucking reason is really pissing me the fuck off. pleas for rthge love of sanity fix it already.*/
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mX, int mY, float delta) {
 		if(noOp) {
 			return;
 		}
 
-		// todo fuck these damn swaps
-		extractSelectionOutline(graphics /*$ graphics_args {*/, mX, mY, delta/*$}*/);
-		extractMenuButtons(graphics /*$ graphics_args {*/, mX, mY, delta/*$}*/);
+		extractSelectionOutline(graphics, mX, mY, delta);
+		extractMenuButtons(graphics, mX, mY, delta);
 	}
 
 	/**
@@ -643,7 +639,6 @@ public class ContextMenu implements GuiEventListener {
 		grid.entries.stream().filter(Grid.Entry::isMain).forEach(e -> e.button().extractRenderState(graphics, mX, mY, delta));
 		grid.entries.stream().filter(Grid.Entry::isHover).forEach(e -> e.button().extractRenderState(graphics, mX, mY, delta));
 	}
-	/*~ !render_extraction*/
 
 
 	/**
@@ -674,7 +669,7 @@ public class ContextMenu implements GuiEventListener {
 		}
 
 		// true - extra KeyCodes.isToggle check DOES pass
-		return grid.contains(focused) && focused.keyPressed(/*$ key_args {*/ key/*$}*/);
+		return grid.contains(focused) && focused.keyPressed(/*$ key_args {*/key/*$}*/);
 	}
 
 	/**
@@ -696,7 +691,7 @@ public class ContextMenu implements GuiEventListener {
 		if(!noOp && button == InputConstants.MOUSE_BUTTON_LEFT) {
 			Optional<AbstractButton> opt = getHoveredButton(mX, mY);
 			// whether the button at (mX, mY) was clicked or not, otherwise return false and close the menu
-			return opt.isPresent() && opt.get().mouseClicked(/*$ mouse_args {*/ mouse, bl/*$}*/);
+			return opt.isPresent() && opt.get().mouseClicked(/*$ mouse_args {*/mouse, bl/*$}*/);
 		}
 
 		return false; // signifies that the menu should be closed (clicked off)

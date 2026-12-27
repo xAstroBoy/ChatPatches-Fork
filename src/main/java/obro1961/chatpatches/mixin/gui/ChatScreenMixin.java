@@ -52,15 +52,15 @@ import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 //?} else {
-//import net.minecraft.client.gui.navigation.CommonInputs;
-//?}
+/*import net.minecraft.client.gui.navigation.CommonInputs;
+*///?}
 //? if >=1.21.6 {
-//~ if >26.3 'renderer.RenderPipelines' -> 'gui.GuiPipeline' >> ';'
+//~ if >=26.4 'renderer.RenderPipelines' -> 'gui.GuiPipeline' >> ';'
 import net.minecraft.client.renderer.RenderPipelines;
 //?}
 //? if <=1.21.10 {
-//import net.minecraft.network.chat.Style;
-//?}
+/*import net.minecraft.network.chat.Style;
+*///?}
 
 /**
  * The main entrypoint mixin for chat GUI modifications,
@@ -267,13 +267,12 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 			target = "Lnet/minecraft/client/gui/screens/Screen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"
 		)
 	)
-	private void renderCustomWidgets(GuiGraphicsExtractor graphics, int mX, int mY, float delta, CallbackInfo ci) {
+	private void extractCustomWidgets(GuiGraphicsExtractor graphics, int mX, int mY, float delta, CallbackInfo ci) {
 		graphics.pose().pushMatrix();
 
 		//? if <1.21.6 {
 		/*graphics.pose().translate(0, 0, -1); // easiest fix to render everything effectively under the ChatInputSuggestor (#186) - and 1.21.6+ kinda automatically does this
-		*/
-		//?}
+		*///?}
 
 		if(showSearchBar && config.search) {
 			graphics.fill(SEARCH_X - 2, height + SEARCH_Y_OFFSET - 2, (int) (width * (SEARCH_W_MULTIPLIER + 0.06)), height + SEARCH_Y_OFFSET + SEARCH_HEIGHT - 2, minecraft.options.getBackgroundColor(Integer.MIN_VALUE));
@@ -313,11 +312,11 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 	 * menu or the <i>shown</i> context menu.
 	 * */
 	/*? if <=1.21.10 {*/
-	/*@WrapWithCondition(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphics;renderComponentHoverEffect(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Style;II)V"))
-	public boolean renderTooltipSmartly(GuiGraphics graphics, Font textRenderer, Style style, int mX, int mY) {
+	/*@WrapWithCondition(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;extractComponentHoverEffect(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Style;II)V"))
+	public boolean extractTooltipSmartly(GuiGraphicsExtractor graphics, Font textRenderer, Style style, int mX, int mY) {
 		return !isMouseOverSettingsMenu(mX, mY) && !contextMenu.isMouseOver(mX, mY);
-	}*/
-	/*?}*/
+	}
+	*//*?}*/
 
 
 	@Inject(method = "removed", at = @At("TAIL"))
@@ -376,7 +375,7 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 		// here, we're keeping all drafts and discarding none
 		if(config.messageDrafting) return;
 
-		boolean manualEscape = /*? if >=1.21.9 {*/key.isEscape()/*?} else {*//*keyCode == GLFW.GLFW_KEY_ESCAPE*//*?}*/;
+		boolean manualEscape = /*? if >=1.21.9 {*/key.isEscape()/*?} else {*//*keyCode == InputConstants.KEY_ESCAPE*//*?}*/;
 
 		if(saveChatDrafts() && manualEscape) {
 			input.setValue(""); // required to empty both the chat field and the messageDraft (later on in #onScreenClose)
@@ -418,19 +417,19 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 	 */
 	/*? if <=1.21.8 {*/
 	/*@WrapOperation(method = "mouseClicked", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/EditBox;mouseClicked(DDI)Z"))
-	private boolean disableChatFieldFocus(EditBox chatField, double mX, double mY, int button, Operation<Boolean> mouseClicked) {
+	private boolean disableChatFieldFocus(EditBox chatField, MouseButtonEvent mouse, boolean bl, Operation<Boolean> mouseClicked) {
 		// return false (not clicked) if the search field is showing, otherwise delegate to input
 		return (!config.search || !showSearchBar) && mouseClicked.call(chatField, mX, mY, button);
-	}*/
-	/*?}*/
+	}
+	*//*?}*/
 
 	/*? if <=1.21.10 {*/
 	/*@WrapOperation(method = "mouseClicked", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ChatComponent;handleChatQueueClicked(DD)Z"))
 	private boolean fixMenuClickthroughClick(ChatComponent chat, double mX, double mY, Operation<Boolean> mouseClicked) {
 		// return false (not clicked) if the context menu is showing and the mouse is over it, otherwise delegate to chat
 		return !isMouseOverSettingsMenu(mX, mY) && !contextMenu.isMouseOver(mX, mY) && mouseClicked.call(chat, mX, mY);
-	}*/
-	/*?}*/
+	}
+	*//*?}*/
 
 	@WrapOperation(
 		method = "mouseClicked",
@@ -442,8 +441,8 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 				"Lnet/minecraft/client/gui/components/ChatComponent;captureClickableText(Lnet/minecraft/client/gui/ActiveTextCollector;IILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;)V"
 				//~}
 				/*?} else {*/
-				/*"Lnet/minecraft/client/gui/screens/ChatScreen;getComponentStyleAt(DD)Lnet/minecraft/network/chat/Style;"*/
-				/*?}*/
+				/*"Lnet/minecraft/client/gui/screens/ChatScreen;getComponentStyleAt(DD)Lnet/minecraft/network/chat/Style;"
+				*//*?}*/
 		)
 	)
 	/*? if >=1.21.11 {*/
@@ -457,8 +456,8 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 		}
 	/*?} else {*/
 	/*private Style fixStyleClickthrough(ChatScreen screen, double mX, double mY, Operation<Style> getTextStyleAt) {
-		return (isMouseOverSettingsMenu(mX, mY) || contextMenu.isMouseOver(mX, mY)) ? null : getTextStyleAt.call(screen, mX, mY);*/
-	/*?}*/
+		return (isMouseOverSettingsMenu(mX, mY) || contextMenu.isMouseOver(mX, mY)) ? null : getTextStyleAt.call(screen, mX, mY);
+	*//*?}*/
 	}
 
 	/**
@@ -477,7 +476,7 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 			return true;
 		}
 
-		boolean clicked = mouseClicked.call(/*$ mouse_args {*/ mouse, bl/*$}*/);
+		boolean clicked = mouseClicked.call(/*$ mouse_args {*/mouse, bl/*$}*/);
 
 		if(/*? if >=1.21.9 {*/ mouse.button() /*?} else {*//*button*//*?}*/ != InputConstants.MOUSE_BUTTON_RIGHT) {
 			contextMenu.close(this::removeWidget); // closes the menu if it wasn't just created, we don't care if anything was actually clicked
@@ -522,17 +521,17 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 		int button = mouse.button();
 		//?}
 
-		if(searchField.mouseClicked(/*$ mouse_args {*/ mouse, bl/*$}*/)) {
+		if(searchField.mouseClicked(/*$ mouse_args {*/mouse, bl/*$}*/)) {
 			cir.setReturnValue(true);
 		}
 
 		if(isMouseOverSettingsMenu(mX, mY)) {
-			if(caseSensitiveButton.mouseClicked(/*$ mouse_args {*/ mouse, bl/*$}*/)) {
+			if(caseSensitiveButton.mouseClicked(/*$ mouse_args {*/mouse, bl/*$}*/)) {
 				cir.setReturnValue(true);
-			} else if(regexButton.mouseClicked(/*$ mouse_args {*/ mouse, bl/*$}*/)) {
+			} else if(regexButton.mouseClicked(/*$ mouse_args {*/mouse, bl/*$}*/)) {
 				cir.setReturnValue(true);
 			}
-		} else if(contextMenu.mouseClicked(/*$ mouse_args {*/ mouse, bl/*$}*/)) {
+		} else if(contextMenu.mouseClicked(/*$ mouse_args {*/mouse, bl/*$}*/)) {
 			contextMenu.close(this::removeWidget);
 			cir.setReturnValue(true);
 		} else if(button == InputConstants.MOUSE_BUTTON_RIGHT) {
@@ -565,7 +564,7 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 	@Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
 	private void allowContextMenuKeyPressing(KeyEvent key, CallbackInfoReturnable<Boolean> cir) {
 		// keyPressed must be called first, otherwise tabbing will not work
-		if(contextMenu.keyPressed(/*$ key_args {*/ key/*$}*/) && /*? if >=1.21.9 {*/ key.isSelection() /*?} else {*//*CommonInputs.selected(keyCode)*//*?}*/) {
+		if(contextMenu.keyPressed(/*$ key_args {*/key/*$}*/) && /*? if >=1.21.9 {*/ key.isSelection() /*?} else {*//*CommonInputs.selected(keyCode)*//*?}*/) {
 			contextMenu.close(this::removeWidget);
 			blockSpaceConsumption = true; // see #charTyped
 			cir.setReturnValue(true);

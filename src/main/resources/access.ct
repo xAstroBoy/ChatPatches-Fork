@@ -49,10 +49,8 @@ accessible field net/minecraft/network/chat/TextColor NAMED_COLORS Ljava/util/Ma
 accessible field net/minecraft/ChatFormatting code C # Colors#getCode()
 
 
-## GuiGraphics / GuiGraphicsExtractor - ScreenMixin, ActiveTextCollectorsMixin, ContextMenu#extractSelectionOutline()
+## GuiGraphicsExtractor / GuiGraphicsExtractor - ScreenMixin, ActiveTextCollectorsMixin, ContextMenu#extractSelectionOutline()
 
-# FIXME: GG<->GGE conversions are not working again... no idea why..
-#~ if <26.1 'GuiGraphicsExtractor' -> 'GuiGraphics' {
 #? if >=1.21.6 {
 accessible field net/minecraft/client/gui/GuiGraphicsExtractor deferredTooltip Ljava/lang/Runnable;
 #?}
@@ -64,7 +62,6 @@ accessible field net/minecraft/client/gui/GuiGraphicsExtractor hoveredTextStyle 
 #? if >=1.21.11 {
 accessible class net/minecraft/client/gui/GuiGraphicsExtractor$RenderingTextCollector
 #?}
-#~}
 
 
 ## GridLayout - ContextMenu.Grid

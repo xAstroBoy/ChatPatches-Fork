@@ -145,10 +145,6 @@ modstitch {
         println("Non-release version component: ${nonReleaseComponent.removePrefix("!")}$note")
     }
 
-    // warning: inconsistent processed.ct file generation
-    classTweaker = sc.process(rootProject.file("src/main/resources/access.ct"), ".gradle/processed.ct")
-    //validateClassTweaker = providers.gradleProperty("forceValidation").getOrElse("").toBoolean()
-
     parchment {
         dep("parchment") { mappingsVersion = it }
     }
@@ -353,30 +349,48 @@ stonecutter { // https://stonecutter.kikugie.dev/wiki/config/params
         val v261 = current.parsed >= "26.1"
         str(v261, "net.minecraft.client.GuiMessage", "net.minecraft.client.multiplayer.chat.GuiMessage") // also conveniently covers GuiMessageTag!
         str(v261, "GuiGraphics", "GuiGraphicsExtractor")
-        str(v261, "render(", "extractRenderState(", "extract_render_state", true) // targets plain render(..) calls
-        str(v261, "\"render\"", "\"extractRenderState\"", "extract_render_state_target", true) // targets plain render(..) injectors
-        str(v261, "render", "extract", "render_extraction", false) // targets render<component>(..) calls
+        str(v261, "\"render\"", "\"extractRenderState\"", "extract_render_state_target", true) // plain render(..) injectors
+        // targets plain render(..) calls
+        regex(v261) {
+            // the trailing lookahead doesn't consume the parenthesis, thereby preventing the need for another combined replacement to work with condense_extract_args
+            replace(Regex("render(?=\\()"), "extractRenderState",
+                Regex("extractRenderState(?=\\()"), "render")
+        }
+        // targets render<component>(..) calls
+        regex(v261) {
+            // the trailing lookahead doesn't consume the parenthesis, thereby preventing the need for another combined replacement to work with condense_extract_args
+            replace(Regex("render((?!RenderState)\\w+)(?=\\()"), "extract$1",
+                Regex("extract((?!RenderState)\\w+)(?=\\()"), "render$1")
+        }
 
         val v262 = current.parsed >= "26.2"
         str(v262, "gui.getChat()", "gui.hud.getChat()") // how clear and verbose Mojang!
         str(v262, ".setScreen(", ".gui.setScreen(")
 
         val v263 = current.parsed >= "26.3"
-        str(v263, "net.minecraft.resources.RegistryFi", "net.minecraft.core.registries.codec.RegistryFi")
+        str(v263, "net.minecraft.resources.RegistryFi", "net.minecraft.core.registries.codec.RegistryFi") // Registry(File|Fixed)Codec
         str(v263, "org.lwjgl.glfw.GLFW", "com.mojang.blaze3d.platform.InputConstants")
         str(v263, "GLFW.GLFW_", "InputConstants.")
 
-        val v264 = current.parsed >= "26.4-*"
+        val v264 = current.parsed >= "26.4"
         str(v264, ".visit(", ".visitUnbounded(")
-        str(v264, "(GuiGraphicsExtractor graphics, int mX, int mY, float delta", "(GuiGraphicsExtractor graphics", "condense_extract_params")
-        str(v264, "extractRenderState(graphics, mX, mY, delta)", "extractRenderState(graphics)", "condense_extract_args")
-        // these two are required bc the back-replacement doesn't run properly with the GG<->GGE replacement; explicit ones are required
-        str(!v261, "(GuiGraphicsExtractor graphics, int mX, int mY, float delta", "(GuiGraphics graphics, int mX, int mY, float delta",
-            "expand_graphics_params_old")
-        str(!v261, "extractRenderState(graphics, mX, mY, delta)", "render(graphics, mX, mY, delta)", "expand_graphics_args_old")
-        // ^ todo: there has GOT to be a cleaner and more effective way to do allat
+        str(v264, "GuiGraphicsExtractor graphics, int mX, int mY, float delta", "GuiGraphicsExtractor graphics", "condense_extract_params")
+        str(v264, "(graphics, mX, mY, delta)", "(graphics)", "condense_extract_args")
+
+        // needed to fix unavoidable version conflict-overlaps + Stonecutter's string replacement engine
+        str(!v261, "GuiGraphicsExtractor graphics, int mX, int mY, float delta", "GuiGraphics graphics, int mX, int mY, float delta",
+            "combined_gge_extract_params")
+        // (takeaway from this hell: overlaps silently cancel competing replacements (but identical matches work fine); not consuming overlapping characters
+        // via regex lookahead/behinds can sometimes fix both issues!)
+
         str(v264, "text.toFlatList()", "VersionUtil.toFlatList(text)")
     }
+}
+
+modstitch {
+    // must be specified after Stonecutter's replacements are loaded, otherwise they're not applied to `processed.ct`
+    classTweaker = sc.process(rootProject.file("src/main/resources/access.ct"), ".gradle/processed.ct")
+    //validateClassTweaker = providers.gradleProperty("forceValidation").getOrElse("").toBoolean()
 }
 
 publishMods {
@@ -497,7 +511,9 @@ publishMods {
         // but not shown to anyone (unless explicitly API requested)? sigh.
 
         // signatures *should* now be supported both via Modrinth's v3 API and thru MPP 2.2.0!
-        additionalFiles.from(tasks[signFinalJarTask])
+        additionalFile(tasks[signFinalJarTask]) {
+            type = SIGNATURE
+        }
 
         // specify id OR slug NOT both, +OPTIONAL specific version
         required.forEach(::requires)
