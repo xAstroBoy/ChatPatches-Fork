@@ -45,7 +45,9 @@ import oshi.util.Memoizer;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -173,6 +175,17 @@ public class ContextMenu implements GuiEventListener {
 	 */
 	private boolean noOp = false;
 
+	// submenu hover state
+	/** The {@link Grid.Entry#groupId} of the submenu being shown, or {@code -1} if none is. */
+	private int openGroup = -1;
+	/** The current cursor position. */
+	private double mouseX, mouseY;
+	/** The last cursor position that was inside the open group, or closing in on its submenu. */
+	private double anchorX, anchorY;
+	private long anchorTime;
+	/** Whether another main button is hovered, but only because it's on the way to the open submenu. */
+	private boolean submenuSwitchPending = false;
+
 	/**
 	 * Creates a new context menu at the specified mouse position.
 	 * Returns a {@linkplain #noOp non-operational} menu if either
@@ -199,7 +212,18 @@ public class ContextMenu implements GuiEventListener {
 		this.screen = noOp ? null : screen;
 
 		// selected fields
-		// ensures the search results are copied properly, when present
+		/*? if >=26.1 {*/
+		// the clicked line knows exactly which message it's from. going through indices isn't reliable, because
+		// messages received during a search are visible but not in the search results, which offsets everything
+		int clickedIndex = noOp ? -1 : access.getEoEIndex(mX, mY);
+		if(clickedIndex == -1) {
+			noOp = true;
+		}
+
+		this.selectedLine = noOp ? NIL_HUD_LINE : chat.trimmedMessages.get(clickedIndex).parent();
+		this.visibleMessageIndex = clickedIndex;
+		/*?} else {*/
+		/*// ensures the search results are copied properly, when present
 		var searchResults = noOp ? ObjectList.<GuiMessage>of() : ((ChatScreenAccess) screen).getSearchResults();
 		var messages = searchResults.isEmpty() ? chat.allMessages : searchResults;
 		int messageIndex = noOp ? -1 : access.getGuiMessageIndex(mX, mY);
@@ -210,6 +234,7 @@ public class ContextMenu implements GuiEventListener {
 
 		this.selectedLine = noOp ? NIL_HUD_LINE : Iterables.get(messages, messageIndex, NIL_HUD_LINE);
 		this.visibleMessageIndex = noOp ? -1 : message2Visible(messageIndex);
+		*//*?}*/
 		this.visibleLines = noOp ? 0 : Util.make(() -> {
 			var visibles = chat.trimmedMessages;
 
@@ -252,7 +277,7 @@ public class ContextMenu implements GuiEventListener {
 			}
 
 			Component copyText = tooltipCopyTextSupplier != null ? tooltipCopyTextSupplier.get() : EMPTY;
-			String copyStr = StringUtil.stripColor(copyText.getString());
+			String copyStr = stripHeads(StringUtil.stripColor(copyText.getString()));
 			if(!copyStr.isEmpty()) {
 				mc().keyboardHandler.setClipboard(copyStr);
 				pushInfoToast(translate("copied").withStyle(ChatFormatting.GREEN), copyText);
@@ -301,7 +326,7 @@ public class ContextMenu implements GuiEventListener {
 			b.setTooltip(Tooltip.create( tooltipCopyTextSupplier.get() )); //Text.of( tooltipCopyTextSupplier.get().getString().replace(Formatting.FORMATTING_CODE_PREFIX, '&') )
 		}
 
-		grid.add(b, col, tooltipCopyTextSupplier, pressAction);
+		grid.add(id, b, col, tooltipCopyTextSupplier, pressAction);
 	}
 
 	/**
@@ -323,7 +348,13 @@ public class ContextMenu implements GuiEventListener {
 
 		// copies the proxy button's text by executing its press action instead
 		//noinspection DataFlowIssue: parameter is never used anyway
-		registerButton(id, 0, icon, null, me -> grid.get(proxyId).button.onPress(/*? if >=1.21.9 {*/null/*?}*/));
+		registerButton(id, 0, icon, null, me -> {
+			Grid.Entry main = grid.entryOf(me);
+			Grid.Entry proxy = main == null ? null : grid.findInGroup(main.groupId(), proxyId);
+			if(proxy != null) {
+				proxy.button().onPress(/*? if >=1.21.9 {*/null/*?}*/);
+			}
+		});
 	}
 
 	/**
@@ -573,7 +604,8 @@ public class ContextMenu implements GuiEventListener {
 	 */
 	@SuppressWarnings("unused") // conforms parameters to the Minecraft render signature style
 	private void extractSelectionOutline(GuiGraphicsExtractor graphics, int mX, int mY, float delta) {
-		if(visibleLines == 0 || visibleMessageIndex == -1) {
+		int visibleIndex = currentVisibleIndex();
+		if(visibleLines == 0 || visibleIndex == -1) {
 			return;
 		}
 
@@ -583,7 +615,7 @@ public class ContextMenu implements GuiEventListener {
 		int sW = Mth.ceil(chat.getWidth() / s); // scaled width
 		int sH = Mth.floor((mc().getWindow().getGuiScaledHeight() - ChatComponent.BOTTOM_MARGIN) / s); // scaled height
 		int shift = Mth.floor(config.calcDynamicChatShift() / s);
-		int i = visibleMessageIndex - chat.chatScrollbarPos;
+		int i = visibleIndex - chat.chatScrollbarPos;
 		int hoveredY = sH - (i * lH) - shift;
 
 		graphics.pose().pushMatrix();
@@ -604,7 +636,12 @@ public class ContextMenu implements GuiEventListener {
 	}
 
 	private void extractMenuButtons(GuiGraphicsExtractor graphics, int mX, int mY, float delta) {
-		grid.buttons().forEach(w -> w.extractRenderState(graphics, mX, mY, delta));
+		if(submenuSwitchPending) {
+			updateHover(); // the cursor may have stopped on the way to the submenu
+		}
+		// submenus last, so they're never covered by main buttons
+		grid.entries.stream().filter(Grid.Entry::isMain).forEach(e -> e.button().extractRenderState(graphics, mX, mY, delta));
+		grid.entries.stream().filter(Grid.Entry::isHover).forEach(e -> e.button().extractRenderState(graphics, mX, mY, delta));
 	}
 	/*~ !render_extraction*/
 
@@ -679,24 +716,73 @@ public class ContextMenu implements GuiEventListener {
 	 */
 	@Override
 	public void mouseMoved(double mX, double mY) {
-		if(!noOp) {
-			Optional<AbstractButton> opt = getHoveredButton(mX, mY);
-			if(opt.orElse(null) != screen.getFocused())
-				updateButtons(opt); // only update (and subsequently iterate through) every button if a new one is hovered over!
+		mouseX = mX;
+		mouseY = mY;
+		updateHover();
+	}
+
+	private void updateHover() {
+		submenuSwitchPending = false;
+		if(noOp) {
+			return;
 		}
+
+		Optional<AbstractButton> opt = getHoveredButton(mouseX, mouseY);
+		Grid.Entry hovered = grid.entryOf(opt.orElse(null));
+
+		if(hovered != null && openGroup != -1 && hovered.groupId() != openGroup && isHeadingToSubmenu()) {
+			submenuSwitchPending = true; // just passing by, keep the current submenu open
+			return;
+		}
+		if(hovered != null) {
+			moveAnchor();
+		}
+
+		if(opt.orElse(null) != screen.getFocused())
+			updateButtons(opt); // only update (and subsequently iterate through) every button if a new one is hovered over!
+	}
+
+	private void moveAnchor() {
+		anchorX = mouseX;
+		anchorY = mouseY;
+		anchorTime = Util.getMillis();
+	}
+
+	/** @see MenuGeometry#isHeadingTo */
+	private boolean isHeadingToSubmenu() {
+		MenuGeometry.Submenu submenu = grid.submenus.get(openGroup);
+		if(submenu == null) {
+			return false;
+		}
+		if(MenuGeometry.isHeadingTo(submenu.area(), anchorX, anchorY, mouseX, mouseY)) {
+			moveAnchor(); // got closer, so allow some more time
+			return true;
+		}
+		// not moving (closer), so only wait a moment
+		return mouseX == anchorX && mouseY == anchorY && Util.getMillis() - anchorTime < MenuGeometry.TRAVEL_GRACE_MS;
 	}
 
 	public boolean isMouseOver(double mX, double mY) {
-		if(noOp) {
-			return false;
-		}
-		for(AbstractButton b : grid.buttons()) {
-			if(b.visible && mX >= b.getX() && mX <= b.getX() + b.getWidth()
-				&& mY >= b.getY() && mY <= b.getY() + b.getHeight()) {
-				return true;
+		return getHoveredButton(mX, mY).isPresent();
+	}
+
+	/**
+	 * @return The current index of the selected message's {@linkplain GuiMessage.Line#endOfEntry
+	 * EoE} visible line, which changes when messages are received or removed while the menu is
+	 * open. {@code -1} if it's no longer visible.
+	 */
+	private int currentVisibleIndex() {
+		/*? if >=26.1 {*/
+		var visibles = chat.trimmedMessages;
+		for(int j = 0; j < visibles.size(); j++) {
+			if(visibles.get(j).endOfEntry() && visibles.get(j).parent() == selectedLine) {
+				return j;
 			}
 		}
-		return false;
+		return -1;
+		/*?} else {*/
+		/*return visibleMessageIndex;*/
+		/*?}*/
 	}
 
 	/**
@@ -796,8 +882,11 @@ public class ContextMenu implements GuiEventListener {
 		}
 
 		AbstractButton hoveredButton = widgetOptional.get();
-		Component buttonText = hoveredButton.getMessage();
-		Grid.Entry hoveredEntry = grid.get(buttonText);
+		Grid.Entry hoveredEntry = grid.entryOf(hoveredButton);
+		if(hoveredEntry == null) {
+			return;
+		}
+		openGroup = hoveredEntry.groupId();
 
 		screen.setFocused(hoveredButton); // allows much more efficient update checks, see #mouseMoved(int, int)
 
@@ -805,7 +894,7 @@ public class ContextMenu implements GuiEventListener {
 			for(Grid.Entry itr : group) {
 				if(itr.isHover()) {
 					// if the hovered button is in the group, show all other buttons; otherwise hide them bc they're irrelevant
-					itr.button.visible = group.contains(hoveredEntry); // urgent: the arrow is messing up the id check - i think we should just uuid to this
+					itr.button.visible = itr.groupId() == openGroup;
 				}
 
 				// proceed with underlining if the hovered button is in the iterated group and the group has a hover button
@@ -828,13 +917,27 @@ public class ContextMenu implements GuiEventListener {
 	 * in an {@link Optional}. If the menu is {@linkplain #noOp
 	 * disabled}, not hovered over, or if the parent screen wasn't
 	 * specified, then an empty {@code Optional} is returned.
-	 * Additionally, silently returns an empty optional if the
-	 * hovered element is not a {@link AbstractButton}.
 	 *
-	 * @see ContainerEventHandler#getChildAt(double, double)
+	 * @implNote Doesn't use {@link ContainerEventHandler#getChildAt(double, double)},
+	 * since that returns any widget that was added to the screen earlier, even if it's
+	 * underneath the menu. Submenus go first because they render on top.
 	 */
 	private Optional<AbstractButton> getHoveredButton(double mX, double mY) {
-		return isMouseOver(mX, mY) ? screen.getChildAt(mX, mY).map(e -> e instanceof AbstractButton p ? p : null) : Optional.empty();
+		if(noOp) {
+			return Optional.empty();
+		}
+
+		AbstractButton main = null;
+		for(Grid.Entry e : grid.entries) {
+			AbstractButton b = e.button();
+			if(b.visible && new MenuGeometry.Rect(b.getX(), b.getY(), b.getWidth(), b.getHeight()).contains(mX, mY)) {
+				if(e.isHover()) {
+					return Optional.of(b);
+				}
+				main = b;
+			}
+		}
+		return Optional.ofNullable(main);
 	}
 
 
@@ -851,6 +954,8 @@ public class ContextMenu implements GuiEventListener {
 	class Grid {
 		private final GridLayout layout;
 		private final ObjectList<Entry> entries;
+		/** The placement of each group's submenu, by {@link Entry#groupId}. Set by {@link #updateButtonMetadata()}. */
+		private final Map<Integer, MenuGeometry.Submenu> submenus = new HashMap<>();
 		/**
 		 * Holds a list of buttons at each index (group number) in the root list.
 		 * The group number is used to determine which buttons should be visible
@@ -879,7 +984,7 @@ public class ContextMenu implements GuiEventListener {
 			this.groups = new ObjectArrayList<>(MAX_ROWS);
 		}
 
-		public void add(AbstractButton button, int col, Supplier<Component> tooltipCopyTextSupplier, Button.OnPress pressAction) {
+		public void add(Component id, AbstractButton button, int col, Supplier<Component> tooltipCopyTextSupplier, Button.OnPress pressAction) {
 			boolean newGroup = button.visible = (col == 0); // if >1 main buttons are grouped together, things will break
 			int entryRow = currentGroupAndRow; // assignment here to make the below else branch cleaner
 
@@ -892,7 +997,7 @@ public class ContextMenu implements GuiEventListener {
 				entryRow += (localRow++); // using the ++ here prevents every hover column from being shifted down one row!
 			}
 
-			Entry entry = new Entry(entryRow, col, currentGroupAndRow, button, tooltipCopyTextSupplier, pressAction);
+			Entry entry = new Entry(id, entryRow, col, currentGroupAndRow, button, tooltipCopyTextSupplier, pressAction);
 
 			layout.addChild(button, entryRow, col);
 			entries.add(entry);
@@ -904,47 +1009,44 @@ public class ContextMenu implements GuiEventListener {
 		}
 
 		/**
-		 * @return The {@link Entry} object associated with the given {@link Component}
-		 * id, otherwise {@code null} if none exists.
+		 * @return The {@link Entry} of the given button, otherwise {@code null} if it's
+		 * not a part of this menu.
 		 *
-		 * @implNote Tries to compare using the component contents, so different
-		 * translation keys with equal resolved values still resolve as different.
-		 * If the id component is not translatable, compares using {@link
-		 * Component#getString()} because direct equality checks returned false negatives
-		 * due to the styles occasionally being different (typically from the underlined
-		 * button text).
-		 *
-		 * @author OBro1961, JustAlittleWolf
+		 * @implNote Never compare button text to find an entry: different submenus can
+		 * have buttons with the same text, especially when other mods add their own.
 		 */
-		public Entry get(Component id) {
-			ComponentContents idContents = id.getContents();
-			boolean checkTranslationKey = idContents instanceof TranslatableContents;
-
+		@Nullable
+		@Contract("null -> null")
+		public Entry entryOf(Object button) {
+			if(button == null) {
+				return null;
+			}
 			for(Entry e : entries) {
-				if(checkTranslationKey) {
-					// must be a separate block otherwise messages with the same
-					// display text will have the last registered one ignored
-					// (see: FORMATTED_STR and FORMATTED_TIME)
-					if(idContents.equals(e.id().getContents())) {
-						return e;
-					}
-				} else {
-					if(e.id().getString().equals(id.getString())) {
-						return e;
-					}
+				if(e.button() == button) {
+					return e;
 				}
 			}
+			return null;
+		}
 
+		/** @return The hover {@link Entry} registered with the given id in the given group, otherwise {@code null}. */
+		@Nullable
+		public Entry findInGroup(int groupId, Component id) {
+			for(Entry e : entries) {
+				if(e.groupId() == groupId && e.isHover() && e.id().getString().equals(id.getString())) {
+					return e;
+				}
+			}
 			return null;
 		}
 
 		@Contract("null -> false")
 		public boolean contains(Object o) {
-			// || (o instanceof Entry e && entries.contains(e)) // don't bother for the time being, this method is only ever passed instances of GuiEventListener
-			return (o instanceof AbstractButton b && get(b.getMessage()) != null);
+			return entryOf(o) != null;
 		}
 
 		public void clear() {
+			submenus.clear();
 			entries.clear();
 			groups.clear();
 			layout.children.clear();
@@ -1014,8 +1116,16 @@ public class ContextMenu implements GuiEventListener {
 				.mapToInt(e -> e.button.getHeight())
 				.sum();
 
-			int mainX = Math.clamp(clickPos.xInt(), BUTTON_PADDING, Math.max(BUTTON_PADDING, w - mainWidth - BUTTON_PADDING));
-			int mainY = Math.clamp(clickPos.yInt(), BUTTON_PADDING, Math.max(BUTTON_PADDING, h - mainHeight - BUTTON_PADDING));
+			int buttonH = BUTTON_HEIGHT + BUTTON_PADDING;
+			int widestSubmenu = 0;
+			for(int i = 0; i < groups.size(); i++) {
+				if(groups.get(i).size() > 1) {
+					widestSubmenu = Math.max(widestSubmenu, MenuGeometry.submenuWidth(groups.get(i).size() - 1, groupWidths.getInt(i), buttonH, h, BUTTON_PADDING));
+				}
+			}
+
+			int mainX = MenuGeometry.mainX(clickPos.xInt(), mainWidth, widestSubmenu, w, BUTTON_PADDING);
+			int mainY = MenuGeometry.mainY(clickPos.yInt(), mainHeight, h, BUTTON_PADDING);
 
 			int curY = mainY;
 			for(ObjectList<Entry> group : groups) {
@@ -1025,41 +1135,32 @@ public class ContextMenu implements GuiEventListener {
 				curY += mainBtn.getHeight();
 			}
 
-			// Position each group's hover submenu independently next to its main button,
-			// flipping left if it hits the right edge and sliding up only that submenu if it hits the bottom.
+			// Position each group's hover submenu independently next to its main button, flipping left if it hits
+			// the right edge, sliding up if it hits the bottom, and wrapping into columns if it's taller than the screen.
 			for(int i = 0; i < groups.size(); i++) {
 				ObjectList<Entry> group = groups.get(i);
 				if(group.size() <= 1) continue;
 				AbstractButton mainBtn = group.getFirst().button;
 				int hoverW = groupWidths.getInt(i);
-				int hoverH = 0;
+				MenuGeometry.Submenu submenu = MenuGeometry.placeSubmenu(
+					new MenuGeometry.Rect(mainBtn.getX(), mainBtn.getY(), mainWidth, mainBtn.getHeight()),
+					group.size() - 1, hoverW, buttonH, w, h, BUTTON_PADDING
+				);
+				submenus.put(i, submenu);
 				for(int j = 1; j < group.size(); j++) {
-					hoverH += group.get(j).button.getHeight();
-				}
-				int hx = mainBtn.getX() + mainBtn.getWidth();
-				if(hx + hoverW + BUTTON_PADDING > w) {
-					hx = Math.max(BUTTON_PADDING, mainBtn.getX() - hoverW);
-				}
-				int hy = Math.clamp(mainBtn.getY(), BUTTON_PADDING, Math.max(BUTTON_PADDING, h - hoverH - BUTTON_PADDING));
-				for(int j = 1; j < group.size(); j++) {
-					AbstractButton hb = group.get(j).button;
-					hb.setPosition(hx, hy);
-					hy += hb.getHeight();
+					group.get(j).button.setPosition(submenu.buttonX(j - 1, hoverW), submenu.buttonY(j - 1, buttonH));
 				}
 			}
 		}
 
-		record Entry(int row, int col, int groupId, AbstractButton button, @NotNull Supplier<Component> tooltipCopyTextSupplier, @Nullable Button.OnPress pressAction) {
+		/** @param id What the button was registered as, which unlike its message is never decorated or underlined. */
+		record Entry(Component id, int row, int col, int groupId, AbstractButton button, @NotNull Supplier<Component> tooltipCopyTextSupplier, @Nullable Button.OnPress pressAction) {
 			boolean isMain() {
 				return col == 0;
 			}
 
 			boolean isHover() {
 				return col > 0;
-			}
-
-			Component id() {
-				return button.getMessage();
 			}
 		}
 	}

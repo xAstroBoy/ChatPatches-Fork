@@ -253,7 +253,12 @@ public class ChatUtil {
 		var deletedVisibles = new ObjectArrayList<GuiMessage.Line>();
 		ChatLog.removeMessage(deleted.content());
 
-		// this call works fine here or before the message is removed bc it only accesses visible messages, not the actual ones
+		/*? if >=26.1 {*/
+		// visible lines know which message they belong to. indices can't be used because the visible messages are filtered
+		// while searching, which would delete an unrelated line. when the message is filtered out, there's nothing to remove
+		visibles.removeIf(line -> line.parent() == deleted && deletedVisibles.add(line));
+		/*?} else {*/
+		/*// this call works fine here or before the message is removed bc it only accesses visible messages, not the actual ones
 		int v = message2Visible(messageIndex); // returns the EoE visible message corresponding to messageIndex
 
 		if(v < 0 || v >= visibles.size()) {
@@ -264,6 +269,7 @@ public class ChatUtil {
 
 		do deletedVisibles.add(visibles.remove(v)); // remove the visible message(s) of the message being deleted, starting with its own EoE
 		while(v < visibles.size() && !visibles.get(v).endOfEntry()); // continue removing them until the next message (EoE) is reached
+		*//*?}*/
 
 		LOGGER.debug("Deleted '{}' at index {} with {} visible(s)", deleted.content().getString(), messageIndex, deletedVisibles.size());
 
@@ -385,7 +391,7 @@ public class ChatUtil {
 		/*if(style.getHoverEvent() != null && (Object)style.getHoverEvent().getValue(HoverEvent.Action.SHOW_ENTITY) instanceof HoverEvent.EntityTooltipInfo info) {*/
 		/*?}*/
 			String name = /*? if <=1.20.2 {*//*Optional.ofNullable*//*?}*/(info.name).orElse(EMPTY).getString()
-				.replaceAll("\\[\\s*[A-Za-z0-9_]{1,16}\\s+head\\s*\\]", "")
+				.transform(ChatUtil::stripHeads)
 				.trim();
 			UUID id = info./*? if >=1.21.5 {*/uuid/*?} else {*//*id*//*?}*/;
 			GameProfile result = new GameProfile(id, name);
@@ -401,6 +407,14 @@ public class ChatUtil {
 		}
 
 		return NIL_SENDER;
+	}
+
+	/**
+	 * Removes player head icons from plain text, which Minecraft spells out as
+	 * {@code [Name head]} (and may contain formatting codes).
+	 */
+	public static String stripHeads(String str) {
+		return str.replaceAll("(?:§.)*\\[\\s*(?:§.)*(?:[A-Za-z0-9_.*]{1,17}|unknown player)\\s+head\\s*(?:§.)*]", "");
 	}
 
 	public static String optimizeEmpties(Object o) {
@@ -689,9 +703,15 @@ public class ChatUtil {
 			// finally add it to the total dupe count
 			count += Integers.parseInt( getPart(msg, DUPE_INDEX).getString().replaceAll("(§\\d)|\\D", "") , 1);
 
-			int v = config.compactChat ? message2Visible(i) : i; // ensure that `i` correctly maps to its EoE visible
+			/*? if >=26.1 {*/
+			// matched by parent for the same reason as in #deleteMessage(int, boolean)
+			GuiMessage condensed = messages.get(i);
+			visibles.removeIf(line -> line.parent() == condensed);
+			/*?} else {*/
+			/*int v = config.compactChat ? message2Visible(i) : i; // ensure that `i` correctly maps to its EoE visible
 			do visibles.remove(v); // remove the visible message(s) of the message being condensed, starting with its own EoE
 			while(v < visibles.size() && !visibles.get(v).endOfEntry()); // continue removing them until the next message (EoE) is reached
+			*//*?}*/
 
 			// remove the message being condensed; done last to ensure #message2Visible(.) works correctly
 			messages.remove(i);

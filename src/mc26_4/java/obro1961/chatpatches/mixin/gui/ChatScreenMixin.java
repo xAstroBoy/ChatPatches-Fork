@@ -215,6 +215,11 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 			if(!searchDraft.isEmpty()) {
 				onSearchFieldUpdate(searchField.getValue(), true);
 			}
+		} else {
+			// the field starts out empty, so forget the last search too - otherwise its results
+			// stick around and searching the same text again does nothing
+			searchDraft = "";
+			searchResults.clear();
 		}
 
 		caseSensitiveButton = makeSettingButton("caseSensitive", 0);
@@ -455,6 +460,12 @@ public abstract class ChatScreenMixin extends Screen implements ChatScreenAccess
 	 */
 	@WrapMethod(method = "mouseClicked")
 	private boolean fixContextMenuNotClosing(MouseButtonEvent mouse, boolean bl, Operation<Boolean> mouseClicked) {
+		// the menu renders on top of everything else, so it gets clicks first; otherwise widgets underneath can steal them
+		if(contextMenu.mouseClicked(/*$ mouse_args {*/ mouse, bl/*$}*/)) {
+			contextMenu.close(this::removeWidget);
+			return true;
+		}
+
 		boolean clicked = mouseClicked.call(/*$ mouse_args {*/ mouse, bl/*$}*/);
 
 		if(/*? if >=1.21.9 {*/ mouse.button() /*?} else {*//*button*//*?}*/ != InputConstants.MOUSE_BUTTON_RIGHT) {
