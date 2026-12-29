@@ -10,7 +10,7 @@ version = "${mod_version}"
 description = '''
 ${mod_description}
 '''
-authors = "${mod_author}"
+authors = "${mod_author}, Charamander22"
 credits = "${mod_credits}" # test these w current list system
 displayURL = "https://modrinth.com/mod/${mod_modrinth}"
 features = { javaVersion = "[21,)" }
