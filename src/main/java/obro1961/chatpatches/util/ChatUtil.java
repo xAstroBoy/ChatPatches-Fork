@@ -86,6 +86,10 @@ public class ChatUtil {
 	 */
 	public static MessageData messageData = NIL_MESSAGE_DATA;
 
+	/** What TotalFreedom puts in front of a shushed player's messages, for admins only. */
+	private static final String SHUSHED_TAG = "[SHUSHED]";
+	private static final String SHUSH_COMMAND = "/shush ";
+
 	/**
 	 * Am extension of {@link #VANILLA_FORMAT} that includes support for messages
 	 * containing a
@@ -406,7 +410,58 @@ public class ChatUtil {
 			}
 		}
 
+		return shushedSender(message);
+	}
+
+	/**
+	 * @return The sender of a message that starts with TotalFreedom's {@code [SHUSHED]}
+	 * tag, otherwise {@link #NIL_SENDER}. Clicking that tag runs {@code /shush <username>},
+	 * which is their real username even if the message shows a nickname. The player must
+	 * be online.
+	 */
+	private static GameProfile shushedSender(Component message) {
+		for(Component part : TextUtil.linearize(message)) {
+			/*? if >=1.21.5 {*/
+			String command = part.getStyle().getClickEvent() instanceof ClickEvent.RunCommand(String c) ? c : null;
+			/*?} else {*/
+			/*ClickEvent event = part.getStyle().getClickEvent();
+			String command = event != null && event.getAction() == ClickEvent.Action.RUN_COMMAND ? event.getValue() : null;
+			*//*?}*/
+
+			if(command != null && command.startsWith(SHUSH_COMMAND) && part.getString().contains(SHUSHED_TAG) && mc().getConnection() != null) {
+				var info = mc().getConnection().getPlayerInfo(command.substring(SHUSH_COMMAND.length()).trim());
+				return info != null ? info.getProfile() : NIL_SENDER;
+			}
+		}
+
 		return NIL_SENDER;
+	}
+
+	/**
+	 * @return Everything in front of the {@code <} that opens the playername, with its
+	 * original style. This is where servers put ranks and tags, which can have their own
+	 * hover and click events (ex. TotalFreedom's clickable {@code [SHUSHED]}).
+	 *
+	 * @param parts The {@linkplain TextUtil#linearize(Component) flattened} message.
+	 */
+	private static MutableComponent beforeName(List<Component> parts) {
+		MutableComponent before = Component.empty();
+
+		for(Component part : parts) {
+			String str = part.getString();
+			int bracket = str.indexOf('<');
+
+			if(bracket == -1) {
+				before.append(part);
+			} else {
+				if(bracket > 0) {
+					before.append( Component.literal(str.substring(0, bracket)).setStyle(part.getStyle()) );
+				}
+				break;
+			}
+		}
+
+		return before;
 	}
 
 	/**
@@ -554,7 +609,7 @@ public class ChatUtil {
 						realContent.append(parts.get(i));
 					}
 
-					content.append(EMPTY); // keeps MSG_TEAM_INDEX constant
+					content.append(beforeName(parts)); // everything in front of the name (or nothing), which also keeps MSG_TEAM_INDEX constant
 					content.append(config.formatPlayername(head, messageData.sender)); // sender data is already known
 					content.append(realContent); // adds the reconstructed message content
 				}
