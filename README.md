@@ -40,7 +40,7 @@ Many of these features were adopted or inspired from the following existing mods
   - No. If Minecraft's codebase allows for it, I'll consider making a release that would support a wide range of versions, but if it's too difficult then I 
     won't bother as almost nobody plays those versions anymore.
 - Will you make this for Forge or NeoForge?
-  - **Yes**, this fork has NeoForge and Forge builds for 26.3, 26.4 and 26.4.1 on its Releases page.
+  - **Yes**, this fork has Fabric, NeoForge and Forge builds for 26.3, 26.4 and 26.4.1 on its Releases page.
 - I found a bug/issue, what do I do?
   - First, make sure you're on the latest version of Chat Patches for your Minecraft version. If it doesn't go away, you can click on the Issues tab on this 
     page, and if it hasn't been reported yet, you can create a new report! **FILL OUT THE ENTIRE REPORT.**

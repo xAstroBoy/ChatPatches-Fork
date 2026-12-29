@@ -1,4 +1,4 @@
-name: Build & Release (NeoForge & Forge)
+name: Build & Release (Fabric, NeoForge & Forge)
 
 on:
   push:
@@ -29,6 +29,10 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      # The wrapper, as the Fabric build needs a newer Gradle. The 26.4.1 jar is also for 26.4.
+      - name: Build Fabric 26.3 and 26.4.1
+        run: sh ./gradlew :26.3-fabric:jar :26.4.1-fabric:jar --no-daemon --console=plain
+
       - name: Build NeoForge 26.3
         run: gradle -p neoforge jar -Pmc_version=26.3 -Pneoforge_version=26.3.0.119 --no-daemon --console=plain
 
@@ -50,6 +54,8 @@ jobs:
       - name: Collect Jars
         run: |
           mkdir -p dist
+          cp versions/26.3-fabric/build/libs/*-fabric.jar dist/
+          cp versions/26.4.1-fabric/build/libs/*-fabric.jar dist/
           cp neoforge/build/libs/*.jar dist/
           cp forge/build/libs/*.jar dist/
           rm -f dist/*-sources.jar
@@ -58,7 +64,7 @@ jobs:
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: chatpatches-neoforge-forge-jars
+          name: chatpatches-jars
           path: dist/*.jar
 
       - name: Publish Rolling Latest Release (main)
@@ -69,7 +75,7 @@ jobs:
           name: Latest Build
           make_latest: true
           files: dist/*.jar
-          body: "Automated NeoForge & Forge build of Chat Patches (LGPLv3 fork of OBro1961/ChatPatches) from `main` (`${{ github.sha }}`) for Minecraft 26.3, 26.4 & 26.4.1."
+          body: "Automated Fabric, NeoForge & Forge build of Chat Patches (LGPLv3 fork of OBro1961/ChatPatches) from `main` (`${{ github.sha }}`) for Minecraft 26.3, 26.4 & 26.4.1. On Fabric, the 26.4.1 jar is also for 26.4."
 
       - name: Publish Tagged Release
         if: startsWith(github.ref, 'refs/tags/v')

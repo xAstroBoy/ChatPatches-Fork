@@ -9,7 +9,11 @@ def mcParts = mcVersion.tokenize('.')
 def mcNext = "${mcParts[0]}.${Integer.parseInt(mcParts[1]) + 1}"
 def forgeMajor = forgeVersion.tokenize('-')[1].tokenize('.')[0]
 
-version = "8.0.0+${mcVersion}-forge"
+// The same version as the Fabric jars
+def modProps = new Properties()
+file('../gradle.properties').withInputStream { modProps.load(it) }
+
+version = "${modProps['mod.version']}+${mcVersion}-forge"
 group = 'obro1961.chatpatches'
 
 base {
