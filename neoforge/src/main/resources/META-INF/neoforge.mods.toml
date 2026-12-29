@@ -6,7 +6,7 @@ license="LGPL-3.0-only"
 modId="chatpatches"
 version="${version}"
 displayName="Chat Patches (NeoForge Fork)"
-authors="OBro1961, xAstroBoy (NeoForge/Forge Port)"
+authors="OBro1961, xAstroBoy (NeoForge/Forge Port), Charamander22"
 description='''A versatile client-side chat mod that makes chat more useful and customizable (NeoForge port of OBro1961's Chat Patches).'''
 
 [[mixins]]

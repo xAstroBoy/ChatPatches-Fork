@@ -4,7 +4,7 @@
   "version": "${mod_version}",
   "name": "${mod_name}",
   "description": "${mod_description}",
-  "authors": [ "${mod_author}" ],
+  "authors": [ "${mod_author}", "Charamander22" ],
   "contributors": ${mod_credits},
   "contact": {
     "homepage": "https://modrinth.com/mod/${mod_modrinth}",
