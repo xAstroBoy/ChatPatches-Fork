@@ -5,8 +5,6 @@ import com.google.gson.JsonParseException;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
 import it.unimi.dsi.fastutil.ints.Int2ObjectFunction;
-import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import net.minecraft.ChatFormatting;
@@ -15,7 +13,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.layouts.GridLayout;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -35,7 +32,6 @@ import obro1961.chatpatches.mixin.gui.ChatScreenMixin;
 import obro1961.chatpatches.util.RenderUtil;
 import obro1961.chatpatches.util.TextUtil;
 import obro1961.chatpatches.util.VersionUtil;
-import org.apache.commons.lang3.reflect.FieldUtils;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -54,6 +50,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static net.minecraft.network.chat.CommonComponents.EMPTY;
 import static net.minecraft.network.chat.Component.literal;
@@ -79,16 +76,14 @@ import net.minecraft.world.entity.player.PlayerSkin;
  * logic for utilizing, processing, and copying data from the selected message.
  */
 public class ContextMenu implements GuiEventListener {
-	static {
-		MAX_ROWS = (int)FieldUtils.getAllFieldsList(ContextMenu.class).stream().filter(f -> f.getName().startsWith("MENU_") && f.getType().isInstance(EMPTY)).count();
-	}
-
-	public static final int MAX_ROWS;
-	public static final int MAX_COLUMNS = 2; // this will probably never change
 	public static final String LANG_PREFIX = "text.chatpatches.context.";
+	/** The rows that other mods can add their buttons to or below, see {@link #addTo(String)} and {@link #addBelow(String)}. */
+	public static final String ROW_COPY = "copy", ROW_REPLY = "reply", ROW_DELETE = "delete";
 
 	private static final int BUTTON_HEIGHT = 14;
 	private static final int BUTTON_PADDING = 4;
+	/** The height of the line between two sections of buttons. */
+	private static final int DIVIDER_HEIGHT = 3;
 	/**
 	 * Slightly modified from <a href="https://stackoverflow.com/a/163398">StackOverflow</a>
 	 * to not include file links. Memoized to avoid recompiling the regex every time, and so
@@ -107,17 +102,13 @@ public class ContextMenu implements GuiEventListener {
 	static final Component NO_TIMESTAMP_TEXT = translate("noTimestampText");
 	static final Component NO_DUPE_TEXT = translate("noCounterText");
 	static final Component JSON_STR = translate("jsonString");
-	static final Component MENU_TIME = translate("time");
 	static final Component TIMESTAMP = translate("timestampText");
 	static final Component TIMESTAMP_HOVER = translate("timestampHoverText");
 	static final Component FORMATTED_TIME = translate("formattedTime");
 	static final Component UNIX = translate("unix");
-	static final Component MENU_DUPE_COUNTER = translate("counter");
 	static final Component COUNTER_TEXT = translate("counterText");
 	static final Component COUNTER_VALUE = translate("counterValue");
-	static final Component MENU_LINKS = translate("links");
 	static final Int2ObjectFunction<Component> LINK_N = (n) -> translate("linkN", n);
-	static final Component MENU_SENDER = translate("sender");
 	static final Component NAME = translate("name");
 	static final Component UUID = translate("uuid");
 	static final Component MENU_REPLY = translate("reply");
@@ -129,10 +120,8 @@ public class ContextMenu implements GuiEventListener {
 	 * identifiers, which condenses accessing and
 	 * mutating operations while also keeping
 	 * ugly utility methods constrained in-scope
-	 * and out of sight. Contains a positioning
-	 * {@link GridLayout} and multiple lists for
-	 * sorting and placing buttons in their
-	 * intended locations.
+	 * and out of sight. Sorts the buttons into
+	 * rows with a submenu each, and places them.
 	 */
 	private final Grid grid;
 
@@ -251,8 +240,7 @@ public class ContextMenu implements GuiEventListener {
 
 
 	/**
-	 * Registers a button in the {@linkplain Grid#layout button grid} and
-	 * {@linkplain #grid associated data manager}. This is done by
+	 * Registers a button in the {@linkplain #grid button grid}. This is done by
 	 * creating a new {@link Button} (or similarly-implemented one if
 	 * {@code icon} is specified) according to the passed id, copy text
 	 * supplier, press action, and coordinates (the local row and
@@ -334,9 +322,6 @@ public class ContextMenu implements GuiEventListener {
 	 * over the leftmost button area.
 	 *
 	 * @see #MENU_STRING
-	 * @see #MENU_TIME
-	 * @see #MENU_LINKS
-	 * @see #MENU_SENDER
 	 */
 	private void registerProxyButton(Component id, Component proxyId, Object icon) {
 		if(id.equals(proxyId)) {
@@ -353,6 +338,7 @@ public class ContextMenu implements GuiEventListener {
 				proxy.button().onPress(/*? if >=1.21.9 {*/null/*?}*/);
 			}
 		});
+		grid.current.proxy = proxyId;
 	}
 
 	/**
@@ -373,7 +359,7 @@ public class ContextMenu implements GuiEventListener {
 	 * extra press action. If provided, it draws the given
 	 * icon over the leftmost button area.
 	 *
-	 * @see #registerCopyButton(Component, Component)
+	 * @see #registerCopyButton(Component, Object, Component)
 	 * @see #TIMESTAMP
 	 * @see #TIMESTAMP_HOVER
 	 * @see #FORMATTED_TIME
@@ -389,8 +375,35 @@ public class ContextMenu implements GuiEventListener {
 	 *
 	 * @see #registerCopyButton(Component, int, Object, Supplier)
 	 */
-	private void registerCopyButton(Component id, Component tooltipCopyText) {
-		registerButton(id, 1, null, () -> tooltipCopyText, null);
+	private void registerCopyButton(Component id, Object icon, Component tooltipCopyText) {
+		registerButton(id, 1, icon, () -> tooltipCopyText, null);
+	}
+
+	/**
+	 * For other mods: the hover buttons registered next go to the top of the given row's
+	 * submenu, as a section of their own.
+	 *
+	 * @param row {@link #ROW_COPY}, {@link #ROW_REPLY} or {@link #ROW_DELETE}
+	 * @return {@code false} if this message has no such row, in which case nothing changes.
+	 */
+	public boolean addTo(String row) {
+		return grid.addTo(row);
+	}
+
+	/**
+	 * For other mods: the main buttons registered next go right below the given row
+	 * instead of to the end of the menu, with a line between them and the rows after it.
+	 *
+	 * @param row {@link #ROW_COPY}, {@link #ROW_REPLY} or {@link #ROW_DELETE}
+	 * @return {@code false} if this message has no such row, in which case nothing changes.
+	 */
+	public boolean addBelow(String row) {
+		return grid.addBelow(row);
+	}
+
+	/** Starts a new section: a line is drawn above the button registered next. */
+	public void divider() {
+		grid.dividerNext = true;
 	}
 
 
@@ -401,28 +414,15 @@ public class ContextMenu implements GuiEventListener {
 	 * method and registers all buttons with it. Does nothing
 	 * if the menu is {@linkplain #noOp disabled}.
 	 *
-	 * @implNote Registers buttons in the following order:
+	 * @implNote Registers three rows. Everything that can be copied is in the
+	 * first one, in sections that are only there if the message has them:
 	 * <ol>
-	 *     <li>{@link #MENU_STRING}</li>
-	 *     <li>{@link #RAW_TEXT}</li>
-	 *     <li>{@link #FORMATTED_STR}</li>
-	 *     <li>*{@link #NO_TIMESTAMP_TEXT}</li>
-	 *     <li>^{@link #NO_DUPE_TEXT}</li>
-	 *     <li>{@link #JSON_STR}</li>
-	 *     <li>If a timestamp is present*: {@link #MENU_TIME}</li>
-	 *     <li>*{@link #TIMESTAMP}</li>
-	 *     <li>*{@link #TIMESTAMP_HOVER}</li>
-	 *     <li>{@link #FORMATTED_TIME}</li>
-	 *     <li>{@link #UNIX}</li>
-	 *     <li>If a dupe counter is present^: ^{@link #MENU_DUPE_COUNTER}</li>
-	 *     <li>^{@link #COUNTER_TEXT}</li>
-	 *     <li>^{@link #COUNTER_VALUE}</li>
-	 *     <li>If any web or file links are present**: **{@link #MENU_LINKS}</li>
-	 *     <li>**{@link #LINK_N} (for each link)</li>
-	 *     <li>If the message sender is a player^^: ^^{@link #MENU_SENDER}</li>
-	 *     <li>^^{@link #NAME}</li>
-	 *     <li>^^{@link #UUID}</li>
-	 *     <li>^^{@link #MENU_REPLY}</li>
+	 *     <li>{@link #MENU_STRING}: {@link #RAW_TEXT}, {@link #FORMATTED_STR},
+	 *     {@link #NO_TIMESTAMP_TEXT}, {@link #NO_DUPE_TEXT}, {@link #JSON_STR};
+	 *     {@link #TIMESTAMP}, {@link #TIMESTAMP_HOVER}, {@link #FORMATTED_TIME}, {@link #UNIX};
+	 *     {@link #COUNTER_TEXT}, {@link #COUNTER_VALUE}; {@link #LINK_N} (for each link);
+	 *     {@link #NAME}, {@link #UUID}</li>
+	 *     <li>If the message sender is a player: {@link #MENU_REPLY}</li>
 	 *     <li>{@link #MENU_DELETE}</li>
 	 * </ol>
 	 * Finally, updates and syncs the button positions and registers them
@@ -440,29 +440,29 @@ public class ContextMenu implements GuiEventListener {
 		boolean duped = text.getSiblings().size() > DUPE_INDEX && !counter.getString().isEmpty();
 
 
-		// string buttons - unconditional
+		// everything that can be copied is in one row, with a section for each kind
 		registerProxyButton(MENU_STRING, RAW_TEXT, Items.OAK_SIGN);
-			registerCopyButton(RAW_TEXT, text); // 0
-			registerCopyButton(FORMATTED_STR, literal(TextUtil.toLegacyString(text, true))); // 1
+		grid.current.name = ROW_COPY;
+			registerCopyButton(RAW_TEXT, Items.PAPER, text);
+			registerCopyButton(FORMATTED_STR, Items.GLOW_INK_SAC, literal(TextUtil.toLegacyString(text, true)));
 			if(timestamped) {
-				registerCopyButton(NO_TIMESTAMP_TEXT, TextUtil.newSiblings(text, text.getSiblings().subList(MESSAGE_INDEX, text.getSiblings().size()))); // 2
+				registerCopyButton(NO_TIMESTAMP_TEXT, Items.PAPER, TextUtil.newSiblings(text, text.getSiblings().subList(MESSAGE_INDEX, text.getSiblings().size())));
 			}
 			if(duped) {
-				registerCopyButton(NO_DUPE_TEXT, TextUtil.newSiblings(text, text.getSiblings().subList(TIMESTAMP_INDEX, DUPE_INDEX))); // timestamped ? 3 : 2
+				registerCopyButton(NO_DUPE_TEXT, Items.PAPER, TextUtil.newSiblings(text, text.getSiblings().subList(TIMESTAMP_INDEX, DUPE_INDEX)));
 			}
-			registerCopyButton(JSON_STR,
+			registerCopyButton(JSON_STR, Items.WRITABLE_BOOK,
 				TextUtil.UNSAFE_CODEC.encodeStart(VersionUtil.addSerializationContext(NbtOps.INSTANCE), text)
 					.resultOrPartial(e -> logReportMsg(new JsonParseException(e)))
 					.map(NbtUtils::toPrettyComponent)
 					.orElse(UNKNOWN.apply(JSON_STR))
-			); // (timestamped && duped) ? 4 : (timestamped || duped) ? 3 : 2
+			);
 			// todo: OG_JSON_STR - json of the original message w/o CPS mods - some sort of check should determine if we can just use the time/dupe-stripped text or if reconstruction is needed
 
-		// time buttons - some unconditional
-		registerProxyButton(MENU_TIME, timestamped ? TIMESTAMP : FORMATTED_TIME, Items.CLOCK);
-			// timestamp buttons - conditional (if they exist)
+			// time buttons - conditional (if a timestamp exists)
 			if(timestamped) {
-				registerCopyButton(TIMESTAMP, timestamp);
+				divider();
+				registerCopyButton(TIMESTAMP, Items.CLOCK, timestamp);
 
 				// registers TIMESTAMP_HOVER if the timestamp has hover text in its style
 				HoverEvent event = timestamp.getStyle().getHoverEvent();
@@ -475,31 +475,31 @@ public class ContextMenu implements GuiEventListener {
 						? Optional.of(event.getValue(HoverEvent.Action.SHOW_TEXT))
 					*//*?}*/
 						: Optional.empty();
-				optional.ifPresent(hoverText -> registerCopyButton(TIMESTAMP_HOVER, hoverText));
+				optional.ifPresent(hoverText -> registerCopyButton(TIMESTAMP_HOVER, Items.CLOCK, hoverText));
+
+				String unix = timestamp.getStyle().getInsertion();
+				registerCopyButton(FORMATTED_TIME, 1, Items.CLOCK, () -> {
+					if(unix != null && !unix.isEmpty() && config.contextTimeFormat != null && !config.contextTimeFormat.isBlank()) {
+						try {
+							long millis = Long.parseLong(unix);
+							return literal(new SimpleDateFormat(config.contextTimeFormat).format(new Date(millis)));
+						} catch(Exception e) {
+							logReportMsg(e);
+						}
+					}
+					return UNKNOWN.apply(FORMATTED_TIME);
+				});
+				registerCopyButton(UNIX, 1, Items.CLOCK, () ->
+					unix != null && !unix.isEmpty() ? literal(unix) : UNKNOWN.apply(UNIX)
+				);
 			}
 
-			String unix = timestamp.getStyle().getInsertion();
-			registerCopyButton(FORMATTED_TIME, 1, null, () -> {
-				if(unix != null && !unix.isEmpty() && config.contextTimeFormat != null && !config.contextTimeFormat.isBlank()) {
-					try {
-						long millis = Long.parseLong(unix);
-						return literal(new SimpleDateFormat(config.contextTimeFormat).format(new Date(millis)));
-					} catch(Exception e) {
-						logReportMsg(e);
-					}
-				}
-				return UNKNOWN.apply(FORMATTED_TIME);
-			});
-			registerCopyButton(UNIX, 1, null, () ->
-				unix != null && !unix.isEmpty() ? literal(unix) : UNKNOWN.apply(UNIX)
-			);
-
-		// dupe counter buttons - conditional
-		if(duped) {
-			registerProxyButton(MENU_DUPE_COUNTER, COUNTER_TEXT, Items.MAP);
-				registerCopyButton(COUNTER_TEXT, counter);
-				registerCopyButton(COUNTER_VALUE, literal(counter.getString().replaceAll("(§\\d)|\\D", "").trim()));
-		}
+			// dupe counter buttons - conditional
+			if(duped) {
+				divider();
+				registerCopyButton(COUNTER_TEXT, Items.REPEATER, counter);
+				registerCopyButton(COUNTER_VALUE, Items.REPEATER, literal(counter.getString().replaceAll("(§\\d)|\\D", "").trim()));
+			}
 
 		// link buttons - conditional
 		ObjectList<String> webLinks = Util.make(new ObjectArrayList<>(), l -> {
@@ -534,16 +534,17 @@ public class ContextMenu implements GuiEventListener {
 				return Optional.empty();
 			}, Style.EMPTY));
 		if(!webLinks.isEmpty() || !filePaths.isEmpty()) {
-			registerProxyButton(MENU_LINKS, LINK_N.apply(1), Items./*? if >=1.21.9 {*/IRON_CHAIN/*?} else {*//*CHAIN*//*?}*/);
+			Item chain = Items./*? if >=1.21.9 {*/IRON_CHAIN/*?} else {*//*CHAIN*//*?}*/;
+			divider();
 
 			int l = 0; // link index
 			for(; l < filePaths.size(); l++) {
-				registerCopyButton(LINK_N.apply(l + 1), literal(ChatFormatting.GOLD + "" + ChatFormatting.UNDERLINE + filePaths.get(l)));
+				registerCopyButton(LINK_N.apply(l + 1), chain, literal(ChatFormatting.GOLD + "" + ChatFormatting.UNDERLINE + filePaths.get(l)));
 			}
 
 			int filePathOffset = l; // ensures we're not trying to access out-of-bounds indices bc these are separate lists
 			for(; l - filePathOffset < webLinks.size(); l++) {
-				registerCopyButton(LINK_N.apply(l + 1), literal(ChatFormatting.BLUE + "" + ChatFormatting.UNDERLINE + webLinks.get(l - filePathOffset)));
+				registerCopyButton(LINK_N.apply(l + 1), chain, literal(ChatFormatting.BLUE + "" + ChatFormatting.UNDERLINE + webLinks.get(l - filePathOffset)));
 			}
 		}
 
@@ -552,15 +553,16 @@ public class ContextMenu implements GuiEventListener {
 			var name = messageSender./*? if >=1.21.9 {*/name/*?} else {*//*getName*//*?}*/();
 			var id = messageSender./*? if >=1.21.9 {*/id/*?} else {*//*getId*//*?}*/();
 
-			registerProxyButton(MENU_SENDER, NAME, Items.NAME_TAG);
-				registerCopyButton(NAME, literal(name));
-				registerCopyButton(UUID, literal(id.toString()));
+			divider();
+			registerCopyButton(NAME, Items.NAME_TAG, literal(name));
+			registerCopyButton(UUID, Items.NAME_TAG, literal(id.toString()));
 
 			registerActionButton(
 				MENU_REPLY,
-				(Object)mc().getConnection().getPlayerInfo(id) instanceof PlayerInfo info ? info./*? if >=1.20.2 {*/getSkin/*?} else {*//*getSkinLocation*//*?}*/() : null, // prefer real skin; else nothing
+				(Object)mc().getConnection().getPlayerInfo(id) instanceof PlayerInfo info ? info./*? if >=1.20.2 {*/getSkin/*?} else {*//*getSkinLocation*//*?}*/() : Items.PLAYER_HEAD, // prefer real skin
 				me -> screen.input.setValue(TextUtil.fillVars(config.contextReplyFormat, name))
 			);
+			grid.current.name = ROW_REPLY;
 		}
 
 		registerActionButton(MENU_DELETE, Items.BARRIER, me -> {
@@ -570,6 +572,7 @@ public class ContextMenu implements GuiEventListener {
 				deleteMessage(selectedLine, config.contextDeletionSizzle);
 			}
 		});
+		grid.current.name = ROW_DELETE;
 
 		grid.updateButtonMetadata();
 		grid.buttons().forEach(addSelectableChild);
@@ -636,8 +639,10 @@ public class ContextMenu implements GuiEventListener {
 			updateHover(); // the cursor may have stopped on the way to the submenu
 		}
 		// submenus last, so they're never covered by main buttons
-		grid.entries.stream().filter(Grid.Entry::isMain).forEach(e -> e.button().extractRenderState(graphics, mX, mY, delta));
-		grid.entries.stream().filter(Grid.Entry::isHover).forEach(e -> e.button().extractRenderState(graphics, mX, mY, delta));
+		grid.all().filter(Grid.Entry::isMain).forEach(e -> e.button().extractRenderState(graphics, mX, mY, delta));
+		extractDividers(graphics, false);
+		grid.all().filter(Grid.Entry::isHover).forEach(e -> e.button().extractRenderState(graphics, mX, mY, delta));
+		extractDividers(graphics, true);
 	}
 
 
@@ -755,6 +760,18 @@ public class ContextMenu implements GuiEventListener {
 		}
 		// not moving (closer), so only wait a moment
 		return mouseX == anchorX && mouseY == anchorY && Util.getMillis() - anchorTime < MenuGeometry.TRAVEL_GRACE_MS;
+	}
+
+	/** Draws the lines between sections, of either the main column or the open submenu. */
+	private void extractDividers(GuiGraphicsExtractor graphics, boolean ofSubmenu) {
+		for(Grid.Divider divider : grid.dividers) {
+			if(ofSubmenu ? divider.groupId() != openGroup : divider.groupId() != Grid.MAIN_COLUMN) {
+				continue;
+			}
+			MenuGeometry.Rect area = divider.area();
+			graphics.fill(area.x(), area.y(), area.x() + area.w(), area.y() + area.h(), 0xFF000000);
+			graphics.fill(area.x() + 2, area.y() + 1, area.x() + area.w() - 2, area.y() + area.h() - 1, 0xFFA0A0A0);
+		}
 	}
 
 	public boolean isMouseOver(double mX, double mY) {
@@ -885,24 +902,27 @@ public class ContextMenu implements GuiEventListener {
 
 		screen.setFocused(hoveredButton); // allows much more efficient update checks, see #mouseMoved(int, int)
 
-		for(ObjectList<Grid.Entry> group : grid.groups) {
-			for(Grid.Entry itr : group) {
+		for(Grid.Group group : grid.groups) {
+			boolean open = group.id == openGroup;
+			for(Grid.Entry itr : group.entries) {
 				if(itr.isHover()) {
 					// if the hovered button is in the group, show all other buttons; otherwise hide them bc they're irrelevant
-					itr.button.visible = itr.groupId() == openGroup;
+					itr.button().visible = open;
 				}
+			}
 
-				// proceed with underlining if the hovered button is in the iterated group and the group has a hover button
-				if(itr.button == hoveredButton && group.size() > 1 && /*? if java: <21 {*//*(Object)*//*?}*/ group.get(1).button instanceof AbstractButton firstHoverButton) {
-					// remove if iterated button is in the group and the message is already underlined
-					boolean hide = itr.isHover() && itr.row == group.getFirst().row;
-
-					// note: removed `&& group.size() > 1` bc it's already true according to firstHoverButton's null check
-					// show if iterated button is a main button and the message is not underlined
-					boolean show = itr.isMain(); // main buttons need to underline their copy source!
-
-					firstHoverButton.setMessage(firstHoverButton.getMessage().copy().withStyle( s -> s.withUnderlined(show || !hide) ));
+			// main buttons need to underline their copy source, unless it's the one being pointed at
+			Grid.Entry proxy = open && group.proxy != null ? grid.findInGroup(group.id, group.proxy) : null;
+			if(proxy != null) {
+				boolean underlined = proxy.button() != hoveredButton;
+				MutableComponent message = proxy.button().getMessage().copy();
+				if(message.getSiblings().isEmpty()) {
+					message.withStyle(s -> s.withUnderlined(underlined));
+				} else {
+					// only the label, not the space that's kept free for the icon
+					message.getSiblings().replaceAll(part -> part.copy().withStyle(s -> s.withUnderlined(underlined)));
 				}
+				proxy.button().setMessage(message);
 			}
 		}
 	}
@@ -923,7 +943,7 @@ public class ContextMenu implements GuiEventListener {
 		}
 
 		AbstractButton main = null;
-		for(Grid.Entry e : grid.entries) {
+		for(Grid.Entry e : grid.all().toList()) {
 			AbstractButton b = e.button();
 			if(b.visible && new MenuGeometry.Rect(b.getX(), b.getY(), b.getWidth(), b.getHeight()).contains(mX, mY)) {
 				if(e.isHover()) {
@@ -941,66 +961,100 @@ public class ContextMenu implements GuiEventListener {
 	 * identifiers, which condenses accessing and
 	 * mutating operations while also keeping
 	 * ugly utility methods constrained in-scope
-	 * and out of sight. Contains a positioning
-	 * {@link GridLayout} and multiple lists for
-	 * sorting and placing buttons in their
-	 * intended locations.
+	 * and out of sight. Sorts the buttons into
+	 * rows with a submenu each, and places them.
 	 */
 	class Grid {
-		private final GridLayout layout;
-		private final ObjectList<Entry> entries;
-		/** The placement of each group's submenu, by {@link Entry#groupId}. Set by {@link #updateButtonMetadata()}. */
-		private final Map<Integer, MenuGeometry.Submenu> submenus = new HashMap<>();
+		/** The {@link Divider#groupId} of the lines between main buttons. */
+		static final int MAIN_COLUMN = -2;
+
 		/**
-		 * Holds a list of buttons at each index (group number) in the root list.
-		 * The group number is used to determine which buttons should be visible
-		 * when a button is hovered over.
+		 * The rows of the menu from top to bottom. Each one holds its main button,
+		 * followed by the hover buttons that are only visible while it's hovered over.
 		 * <p>NOTE: The only group that remains constant regardless of message
 		 * contents is the first group ({@link #MENU_STRING}).
 		 */
-		private final ObjectList<ObjectList<Entry>> groups;
+		private final ObjectList<Group> groups = new ObjectArrayList<>();
+		/** The placement of each group's submenu, by {@link Entry#groupId}. Set by {@link #updateButtonMetadata()}. */
+		private final Map<Integer, MenuGeometry.Submenu> submenus = new HashMap<>();
+		/** The lines between sections. Set by {@link #updateButtonMetadata()}. */
+		private final ObjectList<Divider> dividers = new ObjectArrayList<>();
 
-		/**
-		 * The group index/id of the most recently added button. This is
-		 * incremented every time a new main button (col = 0) is added to the
-		 * grid. Incidentally, this field also refers to the current/absolute
-		 * row of the most recently added button, and is used as such too.
-		 *
-		 * <p>Initialized to {@code -1} to prevent less readable edge-case
-		 * carveouts in {@link #add(AbstractButton, int, Supplier, Button.OnPress)}
-		 * (ex. {@code if(currentGroupAndRow == 0) {...} else {...}}).
-		 */
-		private int currentGroupAndRow = -1;
-		private int localRow = 0;
-
-		public Grid() {
-			this.layout = new GridLayout(clickPos.xInt(), clickPos.yInt());
-			this.entries = new ObjectArrayList<>(MAX_ROWS * MAX_COLUMNS);
-			this.groups = new ObjectArrayList<>(MAX_ROWS);
-		}
+		/** The group that hover buttons are added to: the latest one, unless {@link #addTo(String)} picked another. */
+		private Group current;
+		/** Where in {@link #current} the next hover button goes, or {@code -1} for its end. */
+		private int insertAt = -1;
+		/** The group that new main buttons go below, or {@code null} for the end of the menu. */
+		@Nullable
+		private Group above;
+		/** Whether the next button starts a new section. */
+		private boolean dividerNext;
+		private int nextGroupId;
 
 		public void add(Component id, AbstractButton button, int col, Supplier<Component> tooltipCopyTextSupplier, Button.OnPress pressAction) {
-			boolean newGroup = button.visible = (col == 0); // if >1 main buttons are grouped together, things will break
-			int entryRow = currentGroupAndRow; // assignment here to make the below else branch cleaner
-
+			boolean newGroup = button.visible = (col == 0);
 			if(newGroup) {
 				// main buttons signify a new group!
-				entryRow = (++currentGroupAndRow);
-				localRow = 0; // we don't need to add this to entryRow bc nothing would happen!
-			} else {
-				// hover buttons just keep moving down
-				entryRow += (localRow++); // using the ++ here prevents every hover column from being shifted down one row!
+				current = new Group(nextGroupId++, dividerNext);
+				insertAt = -1;
+				groups.add(above == null ? groups.size() : groups.indexOf(above) + 1, current);
+				if(above != null) {
+					above = current; // keeps the order they're registered in
+				}
+			} else if(current == null) {
+				return; // a hover button needs a main button
 			}
 
-			Entry entry = new Entry(id, entryRow, col, currentGroupAndRow, button, tooltipCopyTextSupplier, pressAction);
-
-			layout.addChild(button, entryRow, col);
-			entries.add(entry);
-			if(groups.size() > currentGroupAndRow) {
-				groups.get(currentGroupAndRow).add(entry);
+			Entry entry = new Entry(id, col, current.id, button, tooltipCopyTextSupplier, pressAction, !newGroup && dividerNext);
+			dividerNext = false;
+			if(insertAt == -1) {
+				current.entries.add(entry);
 			} else {
-				groups.add(currentGroupAndRow, new ObjectArrayList<>(ObjectArrayList.of(entry)));
+				current.entries.add(insertAt++, entry);
 			}
+		}
+
+		@Nullable
+		private Group named(String name) {
+			for(Group group : groups) {
+				if(name != null && name.equals(group.name)) {
+					return group;
+				}
+			}
+			return null;
+		}
+
+		/** @see ContextMenu#addTo(String) */
+		boolean addTo(String name) {
+			Group group = named(name);
+			if(group == null) {
+				return false;
+			}
+			current = group;
+			insertAt = 1;
+			if(group.entries.size() > 1) {
+				group.entries.set(1, group.entries.get(1).dividing()); // sets the group's own buttons apart
+			}
+			return true;
+		}
+
+		/** @see ContextMenu#addBelow(String) */
+		boolean addBelow(String name) {
+			Group group = named(name);
+			if(group == null) {
+				return false;
+			}
+			above = group;
+			int next = groups.indexOf(group) + 1;
+			if(next < groups.size()) {
+				groups.get(next).divider = true;
+			}
+			return true;
+		}
+
+		/** @return Every button's entry, row by row. */
+		Stream<Entry> all() {
+			return groups.stream().flatMap(group -> group.entries.stream());
 		}
 
 		/**
@@ -1016,23 +1070,16 @@ public class ContextMenu implements GuiEventListener {
 			if(button == null) {
 				return null;
 			}
-			for(Entry e : entries) {
-				if(e.button() == button) {
-					return e;
-				}
-			}
-			return null;
+			return all().filter(e -> e.button() == button).findFirst().orElse(null);
 		}
 
 		/** @return The hover {@link Entry} registered with the given id in the given group, otherwise {@code null}. */
 		@Nullable
 		public Entry findInGroup(int groupId, Component id) {
-			for(Entry e : entries) {
-				if(e.groupId() == groupId && e.isHover() && e.id().getString().equals(id.getString())) {
-					return e;
-				}
-			}
-			return null;
+			List<Entry> hovers = all().filter(e -> e.groupId() == groupId && e.isHover()).toList();
+			return hovers.stream().filter(e -> e.id().equals(id)).findFirst()
+				.or(() -> hovers.stream().filter(e -> e.id().getString().equals(id.getString())).findFirst())
+				.orElse(null);
 		}
 
 		@Contract("null -> false")
@@ -1042,120 +1089,128 @@ public class ContextMenu implements GuiEventListener {
 
 		public void clear() {
 			submenus.clear();
-			entries.clear();
+			dividers.clear();
 			groups.clear();
-			layout.children.clear();
 		}
 
-		/**
-		 * @return The widgets stored in this Grid's internal {@link GridLayout}
-		 * object, cast to <code>{@link List}<{@link AbstractButton}></code>.
-		 * Will log a {@link ClassCastException} and return an empty list if any
-		 * of the widgets are not of the correct type. However, this should never
-		 * happen, per the {@linkplain
-		 * ContextMenu#registerButton(Component, int, Object, Supplier, Button.OnPress)
-		 * button registering methods}.
-		 */
-		@SuppressWarnings("unchecked")
+		/** @return Every button in the order it's shown in, which is the order that tabbing goes through them. */
 		public List<AbstractButton> buttons() {
-			try {
-				return (List<AbstractButton>) (Object) layout.children/*? if >=26.1 {*/.stream().map(wrapper -> wrapper.child).toList()/*?}*/;
-			} catch(ClassCastException e) {
-				logReportMsg(e);
-				return ObjectList.of();
-			}
+			return all().map(Entry::button).toList();
 		}
 
 		/**
-		 * Aligns all buttons in a grid pattern in accordance with {@link
-		 * GridLayout#arrangeElements()}. Synchronizes the widths of the main
-		 * buttons (col 0) together, and the hover buttons (col 1) by group,
-		 * so they are all the same width. Additionally, ensures the entire
-		 * grid menu is visible on-screen by shifting it up and/or left if necessary.
+		 * Places all buttons. Synchronizes the widths of the main buttons
+		 * (col 0) together, and the hover buttons (col 1) by group, so they
+		 * are all the same width. Additionally, ensures the entire menu is
+		 * visible on-screen by shifting it up and/or left if necessary.
 		 */
 		public void updateButtonMetadata() {
-			layout.arrangeElements();
+			int w = mc().getWindow().getGuiScaledWidth();
+			int h = mc().getWindow().getGuiScaledHeight();
+			int buttonH = BUTTON_HEIGHT + BUTTON_PADDING;
 
-			// sync main button widths
-			int mainWidth = entries.stream()
-				.filter(Entry::isMain)
-				.mapToInt(e -> e.button.getWidth())
-				.max().orElse(8 * BUTTON_PADDING);
-			entries.stream().filter(Entry::isMain).forEach(e -> e.button.setWidth(mainWidth));
+			int mainWidth = 8 * BUTTON_PADDING;
+			int mainHeight = 0;
+			int widestSubmenu = 0;
+			for(Group group : groups) {
+				mainWidth = Math.max(mainWidth, group.main().getWidth());
+				mainHeight += buttonH + (group.dividerShown() ? DIVIDER_HEIGHT : 0);
 
-			// sync hover button widths
-			IntList groupWidths = IntArrayList.toList(
-				groups.stream()
-					.mapToInt(g -> g.stream()
-						.skip(1) // avoid the main button
-						.mapToInt(e -> e.button.getWidth()).max()
-						.orElse(6 * BUTTON_PADDING)
-					)
-			);
-			groups.forEach(g ->
-				g.subList(1, g.size())
-					.forEach(b ->
-						b.button.setWidth(
-							groupWidths.getInt(groups.indexOf(g))
-						)
-					)
-			);
-
+				// a submenu is as wide as its widest button, and wraps into columns if it's taller than the screen
+				List<Entry> hovers = group.entries.subList(1, group.entries.size());
+				if(!hovers.isEmpty()) {
+					boolean[] sectionStart = new boolean[hovers.size()];
+					for(int i = 0; i < sectionStart.length; i++) {
+						sectionStart[i] = hovers.get(i).divider();
+					}
+					group.hoverWidth = hovers.stream().mapToInt(e -> e.button().getWidth()).max().orElse(0);
+					group.columns = MenuGeometry.wrap(sectionStart, buttonH, DIVIDER_HEIGHT, h, BUTTON_PADDING);
+					widestSubmenu = Math.max(widestSubmenu, group.columns.count() * group.hoverWidth);
+				}
+			}
 
 			// Anchor the main column right at the click cursor, clamped using ONLY the main column's bounds
 			// (not hidden hover submenus, which can be much taller/wider and previously flung the menu far away).
-			int w = mc().getWindow().getGuiScaledWidth();
-			int h = mc().getWindow().getGuiScaledHeight();
-			int mainHeight = entries.stream()
-				.filter(Entry::isMain)
-				.mapToInt(e -> e.button.getHeight())
-				.sum();
-
-			int buttonH = BUTTON_HEIGHT + BUTTON_PADDING;
-			int widestSubmenu = 0;
-			for(int i = 0; i < groups.size(); i++) {
-				if(groups.get(i).size() > 1) {
-					widestSubmenu = Math.max(widestSubmenu, MenuGeometry.submenuWidth(groups.get(i).size() - 1, groupWidths.getInt(i), buttonH, h, BUTTON_PADDING));
-				}
-			}
-
 			int mainX = MenuGeometry.mainX(clickPos.xInt(), mainWidth, widestSubmenu, w, BUTTON_PADDING);
-			int mainY = MenuGeometry.mainY(clickPos.yInt(), mainHeight, h, BUTTON_PADDING);
+			int y = MenuGeometry.mainY(clickPos.yInt(), mainHeight, h, BUTTON_PADDING);
 
-			int curY = mainY;
-			for(ObjectList<Entry> group : groups) {
-				if(group.isEmpty()) continue;
-				AbstractButton mainBtn = group.getFirst().button;
-				mainBtn.setPosition(mainX, curY);
-				curY += mainBtn.getHeight();
-			}
+			submenus.clear();
+			dividers.clear();
+			for(Group group : groups) {
+				if(group.dividerShown()) {
+					dividers.add(new Divider(MAIN_COLUMN, new MenuGeometry.Rect(mainX, y, mainWidth, DIVIDER_HEIGHT)));
+					y += DIVIDER_HEIGHT;
+				}
+				group.main().setWidth(mainWidth);
+				group.main().setPosition(mainX, y);
+				y += buttonH;
 
-			// Position each group's hover submenu independently next to its main button, flipping left if it hits
-			// the right edge, sliding up if it hits the bottom, and wrapping into columns if it's taller than the screen.
-			for(int i = 0; i < groups.size(); i++) {
-				ObjectList<Entry> group = groups.get(i);
-				if(group.size() <= 1) continue;
-				AbstractButton mainBtn = group.getFirst().button;
-				int hoverW = groupWidths.getInt(i);
+				if(group.columns == null) {
+					continue;
+				}
+				// Each group's hover submenu goes next to its main button, flipping left if it hits
+				// the right edge and sliding up if it hits the bottom.
 				MenuGeometry.Submenu submenu = MenuGeometry.placeSubmenu(
-					new MenuGeometry.Rect(mainBtn.getX(), mainBtn.getY(), mainWidth, mainBtn.getHeight()),
-					group.size() - 1, hoverW, buttonH, w, h, BUTTON_PADDING
+					new MenuGeometry.Rect(mainX, group.main().getY(), mainWidth, buttonH),
+					group.columns, group.hoverWidth, w, h, BUTTON_PADDING
 				);
-				submenus.put(i, submenu);
-				for(int j = 1; j < group.size(); j++) {
-					group.get(j).button.setPosition(submenu.buttonX(j - 1, hoverW), submenu.buttonY(j - 1, buttonH));
+				submenus.put(group.id, submenu);
+				for(int i = 0; i < group.entries.size() - 1; i++) {
+					AbstractButton button = group.entries.get(i + 1).button();
+					button.setWidth(group.hoverWidth);
+					button.setPosition(submenu.buttonX(i), submenu.buttonY(i));
+					if(group.columns.gapAbove()[i]) {
+						dividers.add(new Divider(group.id, new MenuGeometry.Rect(button.getX(), button.getY() - DIVIDER_HEIGHT, group.hoverWidth, DIVIDER_HEIGHT)));
+					}
 				}
 			}
 		}
 
-		/** @param id What the button was registered as, which unlike its message is never decorated or underlined. */
-		record Entry(Component id, int row, int col, int groupId, AbstractButton button, @NotNull Supplier<Component> tooltipCopyTextSupplier, @Nullable Button.OnPress pressAction) {
+		/** A main button and the hover buttons of its submenu. */
+		final class Group {
+			final int id;
+			final ObjectList<Entry> entries = new ObjectArrayList<>();
+			/** Whether a line is drawn above this row. */
+			boolean divider;
+			/** What other mods can find this row by, see {@link ContextMenu#addTo(String)}. */
+			@Nullable String name;
+			/** The id of the hover button that a click on the main button goes to. */
+			@Nullable Component proxy;
+			int hoverWidth;
+			@Nullable MenuGeometry.Columns columns;
+
+			Group(int id, boolean divider) {
+				this.id = id;
+				this.divider = divider;
+			}
+
+			AbstractButton main() {
+				return entries.getFirst().button();
+			}
+
+			boolean dividerShown() {
+				return divider && groups.getFirst() != this;
+			}
+		}
+
+		/** A line between two sections, of the main column or of a group's submenu. */
+		record Divider(int groupId, MenuGeometry.Rect area) {}
+
+		/**
+		 * @param id What the button was registered as, which unlike its message is never decorated or underlined.
+		 * @param divider Whether this hover button starts a new section of its submenu.
+		 */
+		record Entry(Component id, int col, int groupId, AbstractButton button, @NotNull Supplier<Component> tooltipCopyTextSupplier, @Nullable Button.OnPress pressAction, boolean divider) {
 			boolean isMain() {
 				return col == 0;
 			}
 
 			boolean isHover() {
 				return col > 0;
+			}
+
+			Entry dividing() {
+				return new Entry(id, col, groupId, button, tooltipCopyTextSupplier, pressAction, true);
 			}
 		}
 	}
