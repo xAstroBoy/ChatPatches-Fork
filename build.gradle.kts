@@ -23,7 +23,6 @@ val minecraft = stonecutter.current.version
 val loader = when {
     modstitch.isLoom -> "fabric"
     modstitch.isModDevGradle -> "neoforge"
-    modstitch.isModDevGradleLegacy -> "forge"
     else -> error("Invalid Modstitch loader ${modstitch.platform}")
 }
 val currentIsActive = minecraft == stonecutter.active?.version
@@ -75,8 +74,7 @@ fun mod(name: String, consumer: (prop: String) -> Unit) = prop("mod.$name", cons
 
 /**
  * Returns the property belonging to the current loader. For example, `l("api")`
- * will return the value of `fabric.api`, `neoforge.api`, or `forge.api` depending on
- * the current loader.
+ * will return `fabric.api` or `neoforge.api` depending on the current loader.
  */
 fun l(name: String, fallback: String? = null): String = p("$loader.$name", fallback)
 
@@ -191,7 +189,6 @@ modstitch {
         /*configureLoom {}*/
     }
 
-    // NeoForge, Forge
     moddevgradle {
         // Configures client runs for MDG, it is not done by default
         //defaultRuns(true, false) { "$loader $it" }
@@ -269,17 +266,11 @@ tasks {
     signFinalJarTask {
         dependsOn( if(sc.current.parsed >= "26.1") "jar" else "remapJar" )
     }
-
-    //prepub: do we need to declare a dependency for signFinalJarTask?
-    // it doesn't seem like it... but idk if gradle will crash out later
-    /*publishMods {
-        dependencies.get().dependsOn(tasks[signFinalJarTask])
-    }*/
 }
 
 stonecutter { // https://stonecutter.kikugie.dev/wiki/config/params
     constants {
-        match(loader, "fabric", "neo", "forge")
+        match(loader, "fabric", "neoforge")
     }
 
     targets {
@@ -307,12 +298,10 @@ stonecutter { // https://stonecutter.kikugie.dev/wiki/config/params
         val v264 = current.parsed >= "26.4-*"
         put("graphics_params", if(v264) "" else ", int mX, int mY, float delta")
         put("graphics_args", if(v264) "" else ", mX, mY, delta")
-        //TODO
     }
 
-    // https://stonecutter.kikugie.dev/wiki/config/params#replacement-overlapping:~:text=Excluded%20matches !!!
     replacements {
-        fun str(dir: Boolean, from: String, to: String, nameId: String? = null, defaultEnabled: Boolean = true) {
+        fun str(dir: Boolean, from: String, to: String, nameId: String? = null, defaultEnabled: Boolean = true, vararg exclusions: String) {
             val action: ReplacementContainer.StringReplacementSpec.() -> Unit = { replace(from, to) }
             val id = (if(defaultEnabled) "!" else "") + nameId
 
@@ -323,7 +312,11 @@ stonecutter { // https://stonecutter.kikugie.dev/wiki/config/params
                 string(dir, id, action)
             }
 
-            //println("REGISTERED STRING REPLACEMENT $id: '$from' ${if(dir) "->" else "<-"} '$to' (defaultEnabled = $defaultEnabled)")
+            for(exclusion: String in exclusions) {
+                string(dir) {
+                    replace(exclusion, exclusion)
+                }
+            }
         }
 
         val j21 = java() >= 21
@@ -332,9 +325,7 @@ stonecutter { // https://stonecutter.kikugie.dev/wiki/config/params
 
         val v1219 = current.parsed >= "1.21.9"
         str(v1219, "int keyCode, int scanCode, int modifiers", "KeyEvent key") // key_event
-        //str(v1219, "keyCode, scanCode, modifiers", "key") // key_args
         str(v1219, "double mX, double mY, int button", "MouseButtonEvent mouse, boolean bl") // mouse_event
-        //str(v1219, "mX, mY, button", "mouse, bl") // mouse_args
 
         val v1216 = current.parsed >= "1.21.6"
         str(v1216, "graphics.pose().pushPose();", "graphics.pose().pushMatrix();") // push_stack
@@ -342,23 +333,17 @@ stonecutter { // https://stonecutter.kikugie.dev/wiki/config/params
 
         val v12111 = current.parsed >= "1.21.11"
         str(v12111, "net.minecraft.Util", "net.minecraft.util.Util")
-        str(v12111, "ResourceLocation", "Identifier", "yarnification", false) // selectively enabled
-        // \- todo try out the specific disabling thing outlined in the docs so maybe i can auto enable this and selectively DISable it (perhaps
-        //     automatically too!) (/!\)
+        str(v12111, "ResourceLocation", "Identifier") // warning: used to be selectively enabled; seems fine now though
 
         val v261 = current.parsed >= "26.1"
         str(v261, "net.minecraft.client.GuiMessage", "net.minecraft.client.multiplayer.chat.GuiMessage") // also conveniently covers GuiMessageTag!
         str(v261, "GuiGraphics", "GuiGraphicsExtractor")
+        str(v261, "render(", "extractRenderState(") // targets plain render(..) calls
         str(v261, "\"render\"", "\"extractRenderState\"", "extract_render_state_target", true) // plain render(..) injectors
-        // targets plain render(..) calls
-        regex(v261) {
-            // the trailing lookahead doesn't consume the parenthesis, thereby preventing the need for another combined replacement to work with condense_extract_args
-            replace(Regex("render(?=\\()"), "extractRenderState",
-                Regex("extractRenderState(?=\\()"), "render")
-        }
         // targets render<component>(..) calls
         regex(v261) {
-            // the trailing lookahead doesn't consume the parenthesis, thereby preventing the need for another combined replacement to work with condense_extract_args
+            // the trailing lookahead doesn't consume the parenthesis, allowing `condense_extract_args` to work
+            // (only string + string replacements can be fully composed together, as intuitively expected)
             replace(Regex("render((?!RenderState)\\w+)(?=\\()"), "extract$1",
                 Regex("extract((?!RenderState)\\w+)(?=\\()"), "render$1")
         }
@@ -376,12 +361,11 @@ stonecutter { // https://stonecutter.kikugie.dev/wiki/config/params
         str(v264, ".visit(", ".visitUnbounded(")
         str(v264, "GuiGraphicsExtractor graphics, int mX, int mY, float delta", "GuiGraphicsExtractor graphics", "condense_extract_params")
         str(v264, "(graphics, mX, mY, delta)", "(graphics)", "condense_extract_args")
-
-        // needed to fix unavoidable version conflict-overlaps + Stonecutter's string replacement engine
+        // needed to fix unavoidable version conflict-overlaps
         str(!v261, "GuiGraphicsExtractor graphics, int mX, int mY, float delta", "GuiGraphics graphics, int mX, int mY, float delta",
             "combined_gge_extract_params")
-        // (takeaway from this hell: overlaps silently cancel competing replacements (but identical matches work fine); not consuming overlapping characters
-        // via regex lookahead/behinds can sometimes fix both issues!)
+        // (takeaway from this hell: overlaps silently cancel competing replacements (but identical matches work fine);
+        // not consuming overlapping characters via regex lookahead/behinds can sometimes fix both issues!)
 
         str(v264, "text.toFlatList()", "VersionUtil.toFlatList(text)")
     }
@@ -408,7 +392,7 @@ publishMods {
         "beta" in v -> ReleaseType.BETA
         else -> ReleaseType.STABLE
     }
-    modLoaders = propList("loaders") // note: vers-specific for forge/neo version cutoffs
+    modLoaders = propList("loaders") // note: vers-specific for neoforge version cutoffs
     dryRun = !publish /*findProperty("dryRun")?.toString()?.toBoolean() ?: false*/// todo: can i just specify dryRun as false thru the command line?
 
     /**
@@ -421,24 +405,28 @@ publishMods {
     fun specifyVersions(mcV: ListProperty<String>, mVL: (csv: String) -> Unit, modrinth: Boolean): Any? {
         val range = findProperty("mod.range") as String?
         val rangeList = range
-            ?.let {
-                it.substring(1, it.length - 1) // cuts off the enclosing brackets/parenthesis
+            ?.takeIf {
+                // ensures the range is a valid list/range
+                // (we currently cannot parse exclusive ranges with parentheses)
+                it.removeSurrounding("[", "]").length == it.length - 2
             }
+            ?.removeSurrounding("[", "]")
             ?.split(",")
 
         when {
             // if nothing is specified, use the only version we have
-            rangeList == null -> mcV.add(minecraft)
+            range == null -> mcV.add(minecraft)
 
-            // if there are no brackets, we have a list
-            !range.startsWith("[") && !range.startsWith("(") -> mVL(range)
+            // if the range has multiple commas, we have a list!
+            rangeList != null && rangeList.size > 2 -> mVL(rangeList.joinToString(","))
 
-            // otherwise, we have a range of versions!
-            // todo this might throw an error for strings like `[26.1,)` or `(,1.21.11]`
-            rangeList.size > 1 -> {
-                val start = rangeList[0]
+            // otherwise, we have one comma AKA a range of versions!
+            rangeList != null && rangeList.size == 2 -> {
+                val start = rangeList[0] // warning: a blank first string like `[,1.21.11]` will break this system
                 /*startInclusive = range.startsWith('[')*/
-                val end = if(currentIsActive) "latestRelease" else rangeList[1]
+                val end = rangeList[1].ifBlank {
+                    if(nonReleaseComponent != null) "latest" else "latestRelease"
+                }
                 /*endInclusive = range.endsWith(']')*/
 
                 if(modrinth) {
@@ -459,7 +447,7 @@ publishMods {
                 }
             }
 
-            else -> error("Invalid `mod.range` value specified: '$range'")
+            else -> error("Invalid `mod.range` value specified (ensure no exclusive bounds are in use): '$range'")
         }
         return null
     }
@@ -486,7 +474,7 @@ publishMods {
         }
 
         required.forEach(::requires)
-        optionals.forEach(::optional)
+        optionals.filterNot { it == "no-chat-reports" }.forEach(::optional) // No Chat Reports is under fire from Mojang (and CurseForge too) </3
         incompatibles.forEach(::incompatible)
         embedded.forEach(::embeds)
     }

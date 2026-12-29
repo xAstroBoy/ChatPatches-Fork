@@ -32,7 +32,7 @@ dependencyResolutionManagement {
 
     val ftVersion = providers.gradleProperty("plugin.fletching-table-catalog").get()
     versionCatalogs {
-        create("ft") { from("dev.kikugie.fletching-table:fletching-table.catalog:$ftVersion-SNAPSHOT") }
+        create("ft") { from("dev.kikugie.fletching-table:fletching-table.catalog:$ftVersion") }
     }
 }
 
@@ -46,12 +46,12 @@ stonecutter {
 
     create(rootProject) {
         //       modstitch compat key:
-        //           /-----------|------|.... // neoforge
-        // ----|----/                         // forge
-        // 1.20   1.20.1      1.20.2  1.20.3
+        //             /-----------|------|.... // neoforge
+        // ----|------/                         // forge (not supported)
+        //   1.20   1.20.1      1.20.2  1.20.3
 
         val loaders = providers.gradleProperty("loaders").get()
-        val loadList = loaders.replace("neoforge", "neo").split(",")
+        val loadList = loaders.split(",")
         val targets = providers.gradleProperty("targets").get().split(',').map(String::trim)
         targets.forEach {
             v: String ->
