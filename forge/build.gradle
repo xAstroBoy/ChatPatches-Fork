@@ -34,7 +34,7 @@ minecraft {
 }
 
 def sharedJavaDir = layout.buildDirectory.dir("generated/sharedJava_${mcVersion}")
-def compatJavaDir = file("../src/mc${mcVersion.replace('.', '_')}/java")
+def compatJavaDir = file("../src/mc${mcParts[0]}_${mcParts[1]}/java")
 
 def syncSharedSources = tasks.register('syncSharedSources', Sync) {
     duplicatesStrategy = DuplicatesStrategy.INCLUDE

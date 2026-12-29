@@ -28,15 +28,15 @@ repositories {
     maven { url = 'https://maven.isxander.dev/releases' }
 }
 
-// YACL doesn't publish the same release number for every Minecraft version
-def yaclVersion = findProperty('yacl_version') ?: "${mcVersion == '26.4' ? '3.9.12' : '3.9.7'}+${mcVersion}"
+// YACL publishes one build per Minecraft drop: the one for 26.4 is also for 26.4.1
+def yaclVersion = findProperty('yacl_version') ?: "3.9.12+${mcParts[0]}.${mcParts[1]}"
 
 dependencies {
     implementation "dev.isxander:yet-another-config-lib:${yaclVersion}-neoforge"
 }
 
 def sharedJavaDir = layout.buildDirectory.dir("generated/sharedJava_${mcVersion}")
-def compatJavaDir = file("../src/mc${mcVersion.replace('.', '_')}/java")
+def compatJavaDir = file("../src/mc${mcParts[0]}_${mcParts[1]}/java")
 
 def syncSharedSources = tasks.register('syncSharedSources', Sync) {
     duplicatesStrategy = DuplicatesStrategy.INCLUDE

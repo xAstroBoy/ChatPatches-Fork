@@ -35,11 +35,17 @@ jobs:
       - name: Build NeoForge 26.4
         run: gradle -p neoforge jar -Pmc_version=26.4 -Pneoforge_version=26.4.0.34-beta --no-daemon --console=plain
 
+      - name: Build NeoForge 26.4.1
+        run: gradle -p neoforge jar -Pmc_version=26.4.1 -Pneoforge_version=26.4.1.7-beta --no-daemon --console=plain
+
       - name: Build Forge 26.3
         run: gradle -p forge jar -Pmc_version=26.3 -Pforge_version=26.3-66.1.13 --no-daemon --console=plain
 
       - name: Build Forge 26.4
         run: gradle -p forge jar -Pmc_version=26.4 -Pforge_version=26.4-67.0.8 --no-daemon --console=plain
+
+      - name: Build Forge 26.4.1
+        run: gradle -p forge jar -Pmc_version=26.4.1 -Pforge_version=26.4.1-68.0.2 --no-daemon --console=plain
 
       - name: Collect Jars
         run: |
@@ -63,7 +69,7 @@ jobs:
           name: Latest Build
           make_latest: true
           files: dist/*.jar
-          body: "Automated NeoForge & Forge build of Chat Patches (LGPLv3 fork of OBro1961/ChatPatches) from `main` (`${{ github.sha }}`) for Minecraft 26.3."
+          body: "Automated NeoForge & Forge build of Chat Patches (LGPLv3 fork of OBro1961/ChatPatches) from `main` (`${{ github.sha }}`) for Minecraft 26.3, 26.4 & 26.4.1."
 
       - name: Publish Tagged Release
         if: startsWith(github.ref, 'refs/tags/v')
